@@ -56,7 +56,7 @@ export default function DailyBars({ data }: { data: DailyPoint[] }) {
       </div>
 
       {table ? (
-        <div className="max-h-64 overflow-y-auto border border-slate-100 rounded-xl">
+        <div className="max-h-64 overflow-y-auto border border-slate-100 rounded-lg">
           <table className="w-full text-sm">
             <thead className="bg-slate-50 sticky top-0">
               <tr className="text-xs text-slate-500">
@@ -118,7 +118,7 @@ export default function DailyBars({ data }: { data: DailyPoint[] }) {
           </svg>
           {h && hover != null && (
             <div
-              className="pointer-events-none absolute top-0 z-10 bg-slate-900 text-white rounded-xl px-3 py-2 text-xs shadow-xl whitespace-nowrap"
+              className="pointer-events-none absolute top-0 z-10 bg-slate-900 text-white rounded-lg px-3 py-2 text-xs shadow-xl whitespace-nowrap"
               style={{
                 left: `${((pad.l + slot * hover + slot / 2) / W) * 100}%`,
                 transform: hover > data.length * 0.7 ? "translateX(-105%)" : "translateX(8px)",

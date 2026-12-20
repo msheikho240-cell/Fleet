@@ -8,8 +8,11 @@ import { STATUS_LABELS, statusStyle } from "@/lib/tracking";
 import { api, btnSuccess, EmptyState, ICON, Icon, PageLoader, Spinner, StatusBadge } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import { LocationChip, useLocationSharing } from "@/components/driver/useLocationSharing";
-import { googleMapsLink, googleRouteLink } from "@/components/driver/nav-links";
+import { googleMapsLink, googleRouteLink, wazeLink, whatsappLink } from "@/components/driver/nav-links";
+import { trackingUrl } from "@/lib/tracking";
+import { WazeIcon, WhatsAppIcon } from "@/components/driver/icons";
 import type { MapLine, MapMarker } from "@/components/map/LiveMap";
+import { useRoadPath } from "@/components/map/useRoadPath";
 
 const LiveMap = dynamic(() => import("@/components/map/LiveMap"), { ssr: false });
 
@@ -41,6 +44,7 @@ interface Route {
 
 const DONE = ["DELIVERED", "FAILED"];
 
+
 export default function DriverDashboard() {
   const [routes, setRoutes] = useState<Route[] | null>(null);
   const [depot, setDepot] = useState<{ lat: number; lng: number } | null>(null);
@@ -70,6 +74,20 @@ export default function DriverDashboard() {
   const next = stops.find((o) => o.status === "OUT_FOR_DELIVERY") || stops.find((o) => !DONE.includes(o.status));
   const remaining = stops.filter((o) => !DONE.includes(o.status));
 
+  // Remaining drive along the roads: from the van (or depot) through every stop still to do
+  const todoPoints = useMemo(() => {
+    const pts: [number, number][] = [];
+    const start = position || depot;
+    if (start) pts.push([start.lat, start.lng]);
+    stops.forEach((o) => {
+      if (!DONE.includes(o.status) && o.latitude != null && o.longitude != null) pts.push([o.latitude, o.longitude]);
+    });
+    return pts;
+    // position changes often; round it so the road route isn't re-fetched on every GPS tick
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stops, depot, position && Math.round(position.lat * 500), position && Math.round(position.lng * 500)]);
+  const road = useRoadPath(todoPoints);
+
   const { markers, lines } = useMemo(() => {
     const markers: MapMarker[] = [];
     const pts: [number, number][] = [];
@@ -82,7 +100,7 @@ export default function DriverDashboard() {
         lat: o.latitude,
         lng: o.longitude,
         label: String(o.deliverySequence ?? i + 1),
-        color: DONE.includes(o.status) ? statusStyle(o.status).hex : o.id === next?.id ? "#f97316" : "#4f46e5",
+        color: DONE.includes(o.status) ? statusStyle(o.status).hex : o.id === next?.id ? "#f5b400" : "#0e1b2a",
         title: `${o.deliverySequence ?? i + 1}. ${o.customerName}`,
         subtitle: `${o.postcode} · ${STATUS_LABELS[o.status]}`,
       });
@@ -91,8 +109,8 @@ export default function DriverDashboard() {
       markers.push({ id: "me", lat: position.lat, lng: position.lng, kind: "van", title: "You" });
       pts.unshift([position.lat, position.lng]);
     }
-    return { markers, lines: [{ id: "todo", points: pts, color: "#4f46e5", dashed: true }] as MapLine[] };
-  }, [stops, depot, position, next]);
+    return { markers, lines: [road ? { id: "todo", points: road.path, color: "#0b7a5c" } : { id: "todo", points: pts, color: "#0b7a5c", dashed: true }] as MapLine[] };
+  }, [stops, depot, position, next, road]);
 
   const startRoute = async (id: string) => {
     setStarting(id);
@@ -127,23 +145,23 @@ export default function DriverDashboard() {
       ) : (
         <>
           {/* Progress */}
-          <div className="bg-gradient-to-br from-brand-600 to-brand-800 rounded-2xl p-5 text-white mb-4 shadow-card">
+          <div className="bg-ink rounded-xl p-5 text-white mb-4">
             <div className="flex items-end justify-between mb-3">
               <div>
-                <p className="text-brand-100 text-sm">Completed</p>
-                <p className="text-4xl font-extrabold tabular-nums">
+                <p className="text-slate-300 text-sm">Completed</p>
+                <p className="text-4xl font-extrabold tabular font-wide">
                   {done}
-                  <span className="text-brand-200 text-2xl font-bold">/{total}</span>
+                  <span className="text-slate-400 text-2xl font-bold">/{total}</span>
                 </p>
               </div>
-              <p className="text-right text-sm text-brand-100">
+              <p className="text-right text-sm text-slate-300">
                 {routes[0].vehicle ? routes[0].vehicle.registration : routes[0].name}
                 <br />
                 {remaining.length} stop{remaining.length === 1 ? "" : "s"} to go
               </p>
             </div>
-            <div className="h-2.5 bg-white/20 rounded-full overflow-hidden">
-              <div className="h-full bg-white rounded-full transition-all duration-700" style={{ width: `${progress}%` }} />
+            <div className="h-2.5 bg-white/15 rounded-full overflow-hidden">
+              <div className="h-full bg-signal-400 rounded-full transition-all duration-700" style={{ width: `${progress}%` }} />
             </div>
           </div>
 
@@ -156,9 +174,9 @@ export default function DriverDashboard() {
 
           {/* Next stop */}
           {next ? (
-            <div className="bg-white rounded-2xl border-2 border-orange-200 shadow-card p-5 mb-4">
+            <div className="bg-white rounded-xl border-2 border-signal-400 shadow-card p-5 mb-4">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-orange-600">Next stop · #{next.deliverySequence ?? "?"}</span>
+                <span className="text-xs font-bold text-signal-700">Next stop · #{next.deliverySequence ?? "?"}</span>
                 <StatusBadge status={next.status} size="sm" />
               </div>
               <h2 className="text-xl font-bold text-slate-900">{next.customerName}</h2>
@@ -176,43 +194,62 @@ export default function DriverDashboard() {
                 </div>
               )}
               {next.notes && <p className="text-sm bg-amber-50 text-amber-900 rounded-lg px-3 py-2 mt-3">📝 {next.notes}</p>}
-              <div className="grid grid-cols-3 gap-2 mt-4">
+              <div className="grid grid-cols-2 gap-2 mt-4">
                 <a
                   href={googleMapsLink({ lat: next.latitude, lng: next.longitude, address: next.deliveryAddress, postcode: next.postcode })}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex flex-col items-center gap-1 py-3 rounded-xl bg-brand-600 text-white font-semibold text-sm active:scale-95 transition"
+                  className="flex items-center justify-center gap-2 py-3.5 rounded-lg bg-brand-700 text-white font-semibold active:scale-[0.98] transition"
                 >
-                  <Icon d={ICON.map} className="w-6 h-6" />
-                  Navigate
+                  <Icon d={ICON.map} className="w-5 h-5" />
+                  Google Maps
                 </a>
+                <a
+                  href={wazeLink({ lat: next.latitude, lng: next.longitude, address: next.deliveryAddress, postcode: next.postcode })}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center justify-center gap-2 py-3.5 rounded-lg bg-[#33ccff] text-ink font-semibold active:scale-[0.98] transition"
+                >
+                  <WazeIcon />
+                  Waze
+                </a>
+              </div>
+              <div className="grid grid-cols-3 gap-2 mt-2">
                 {next.customerPhone ? (
-                  <a href={`tel:${next.customerPhone}`} className="flex flex-col items-center gap-1 py-3 rounded-xl bg-slate-100 text-slate-800 font-semibold text-sm active:scale-95 transition">
-                    <Icon d={ICON.phone} className="w-6 h-6" />
-                    Call
-                  </a>
+                  <>
+                    <a href={`tel:${next.customerPhone}`} className="flex flex-col items-center gap-1 py-3 rounded-lg border border-slate-200 text-ink font-semibold text-sm active:bg-paper">
+                      <Icon d={ICON.phone} className="w-5 h-5" />
+                      Call
+                    </a>
+                    <a
+                      href={whatsappLink(next.customerPhone, `Hi ${next.customerName.split(" ")[0]}, it's your delivery driver. I'm on my way with your order. You can follow the van here: ${trackingUrl(next.trackingNumber, next.postcode)}`)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex flex-col items-center gap-1 py-3 rounded-lg border border-slate-200 text-ink font-semibold text-sm active:bg-paper"
+                    >
+                      <WhatsAppIcon />
+                      WhatsApp
+                    </a>
+                  </>
                 ) : (
-                  <span className="flex flex-col items-center gap-1 py-3 rounded-xl bg-slate-50 text-slate-300 font-semibold text-sm">
-                    <Icon d={ICON.phone} className="w-6 h-6" />
-                    No phone
-                  </span>
+                  <span className="col-span-2 flex items-center justify-center py-3 rounded-lg border border-dashed border-slate-200 text-slate-400 text-sm">No phone number</span>
                 )}
-                <Link href={`/driver/route/${next.id}`} className="flex flex-col items-center gap-1 py-3 rounded-xl bg-emerald-600 text-white font-semibold text-sm active:scale-95 transition">
-                  <Icon d={ICON.check} className="w-6 h-6" strokeWidth={2} />
+                <Link href={`/driver/route/${next.id}`} className="flex flex-col items-center gap-1 py-3 rounded-lg bg-ink text-white font-semibold text-sm active:scale-[0.98] transition">
+                  <Icon d={ICON.check} className="w-5 h-5" strokeWidth={2} />
                   Deliver
                 </Link>
               </div>
             </div>
           ) : (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-6 text-center mb-4">
+            <div className="bg-brand-50 border border-brand-200 rounded-xl p-6 text-center mb-4">
               <p className="text-3xl mb-1">🎉</p>
-              <p className="font-bold text-emerald-900">All done for today!</p>
-              <p className="text-sm text-emerald-700">Every stop is complete. Safe drive back.</p>
+              <p className="font-bold text-brand-900">All done for today!</p>
+              <p className="text-sm text-brand-800">Every stop is complete. Safe drive back.</p>
             </div>
           )}
 
           {/* Map */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-card mb-4 overflow-hidden">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-card mb-4 overflow-hidden">
             <button onClick={() => setShowMap(!showMap)} className="w-full flex items-center justify-between px-5 py-3 text-sm font-semibold text-slate-700">
               <span className="flex items-center gap-2">
                 <Icon d={ICON.map} className="w-4 h-4 text-brand-500" /> Route map
@@ -229,7 +266,7 @@ export default function DriverDashboard() {
 
           {/* All stops */}
           {routes.map((route) => (
-            <div key={route.id} className="bg-white rounded-2xl border border-slate-200 mb-4 overflow-hidden shadow-card">
+            <div key={route.id} className="bg-white rounded-xl border border-slate-200 mb-4 overflow-hidden shadow-card">
               <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between">
                 <p className="font-bold text-slate-900 text-sm">{route.name}</p>
                 <span className="text-xs font-semibold text-slate-500">{route.orders.length} stops</span>
@@ -242,7 +279,7 @@ export default function DriverDashboard() {
                       <Link href={`/driver/route/${o.id}`} className={`flex items-center gap-3 px-5 py-4 active:bg-slate-50 ${finished ? "opacity-60" : ""}`}>
                         <span
                           className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0"
-                          style={{ background: finished ? statusStyle(o.status).hex : o.id === next?.id ? "#f97316" : "#4f46e5" }}
+                          style={{ background: finished ? statusStyle(o.status).hex : o.id === next?.id ? "#f5b400" : "#0e1b2a", color: o.id === next?.id && !finished ? "#0e1b2a" : "#fff" }}
                         >
                           {o.status === "DELIVERED" ? "✓" : o.status === "FAILED" ? "✕" : (o.deliverySequence ?? i + 1)}
                         </span>

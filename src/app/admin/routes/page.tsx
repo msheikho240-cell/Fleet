@@ -9,6 +9,7 @@ import { formatMoney, STATUS_LABELS, statusStyle } from "@/lib/tracking";
 import { api, btnDanger, btnSecondary, EmptyState, ICON, Icon, PageHeader, PageLoader } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import type { MapLine, MapMarker } from "@/components/map/LiveMap";
+import { useRoadPath } from "@/components/map/useRoadPath";
 
 const LiveMap = dynamic(() => import("@/components/map/LiveMap"), { ssr: false });
 
@@ -37,6 +38,14 @@ interface RouteRow {
 }
 
 function RouteMap({ route, depot }: { route: RouteRow; depot: { lat: number; lng: number } | null }) {
+  const straight = useMemo(() => {
+    const pts: [number, number][] = depot ? [[depot.lat, depot.lng]] : [];
+    route.orders.forEach((o) => {
+      if (o.latitude != null && o.longitude != null) pts.push([o.latitude, o.longitude]);
+    });
+    return pts;
+  }, [route, depot]);
+  const road = useRoadPath(straight);
   const { markers, lines } = useMemo(() => {
     const markers: MapMarker[] = [];
     const pts: [number, number][] = [];
@@ -52,14 +61,14 @@ function RouteMap({ route, depot }: { route: RouteRow; depot: { lat: number; lng
         lat: o.latitude,
         lng: o.longitude,
         label: String(o.deliverySequence ?? i + 1),
-        color: statusStyle(o.status).hex === "#94a3b8" ? "#4f46e5" : statusStyle(o.status).hex,
+        color: ["DELIVERED", "FAILED", "OUT_FOR_DELIVERY"].includes(o.status) ? statusStyle(o.status).hex : "#0e1b2a",
         title: `${o.deliverySequence ?? i + 1}. ${o.customerName}`,
         subtitle: `${o.postcode} · ${STATUS_LABELS[o.status]}`,
       });
     });
-    return { markers, lines: [{ id: route.id, points: pts, color: "#4f46e5" }] as MapLine[] };
-  }, [route, depot]);
-  return <LiveMap markers={markers} lines={lines} scrollZoom={false} className="h-72 rounded-xl border border-slate-200 mt-4" />;
+    return { markers, lines: [road ? { id: route.id, points: road.path, color: "#0b7a5c" } : { id: route.id, points: pts, color: "#0b7a5c", dashed: true }] as MapLine[] };
+  }, [route, depot, road]);
+  return <LiveMap markers={markers} lines={lines} scrollZoom={false} className="h-72 rounded-lg border border-slate-200 mt-4" />;
 }
 
 export default function RoutesPage() {
@@ -108,7 +117,7 @@ export default function RoutesPage() {
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm shadow-card focus:ring-2 focus:ring-brand-500 outline-none"
+              className="px-3.5 py-2.5 bg-white border border-slate-200 rounded-lg text-sm shadow-card focus:ring-2 focus:ring-brand-500 outline-none"
             />
             {date ? (
               <button onClick={() => setDate("")} className={btnSecondary}>
@@ -146,14 +155,14 @@ export default function RoutesPage() {
             const value = route.orders.reduce((s, o) => s + (o.sellingPrice || 0) + o.services.reduce((a, x) => a + x.price, 0), 0);
             const state = route.completedAt ? "Completed" : route.startedAt ? "On the road" : "Planned";
             return (
-              <div key={route.id} className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-card">
+              <div key={route.id} className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-card">
                 <div className="flex flex-col sm:flex-row justify-between items-start gap-3 mb-4">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-bold text-slate-900">{route.name}</h3>
                       <span
                         className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
-                          state === "Completed" ? "bg-emerald-50 text-emerald-700" : state === "On the road" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"
+                          state === "Completed" ? "bg-brand-50 text-brand-800" : state === "On the road" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"
                         }`}
                       >
                         {state}
@@ -171,14 +180,14 @@ export default function RoutesPage() {
                     <span className="text-sm font-bold text-slate-700 tabular-nums">
                       {delivered + failed}/{total}
                     </span>
-                    <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${progress === 100 ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-brand-50 text-brand-700 border-brand-100"}`}>
+                    <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${progress === 100 ? "bg-brand-50 text-brand-800 border-brand-100" : "bg-brand-50 text-brand-700 border-brand-100"}`}>
                       {progress}%
                     </span>
                   </div>
                 </div>
 
                 <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden mb-4 flex gap-[2px]">
-                  <div className="h-full bg-emerald-500" style={{ width: `${(delivered / Math.max(1, total)) * 100}%` }} />
+                  <div className="h-full bg-brand-600" style={{ width: `${(delivered / Math.max(1, total)) * 100}%` }} />
                   {failed > 0 && <div className="h-full bg-red-500" style={{ width: `${(failed / Math.max(1, total)) * 100}%` }} />}
                 </div>
 

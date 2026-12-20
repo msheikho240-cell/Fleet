@@ -35,7 +35,7 @@ interface Data {
 }
 
 const STATUS_PILL: Record<string, string> = {
-  ACTIVE: "bg-emerald-50 text-emerald-700",
+  ACTIVE: "bg-brand-50 text-brand-800",
   TRIALING: "bg-brand-50 text-brand-700",
   PAST_DUE: "bg-amber-50 text-amber-800",
   CANCELED: "bg-slate-100 text-slate-600",
@@ -77,15 +77,15 @@ export default function PlatformPage() {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
         {[
-          { label: "Monthly revenue (MRR)", value: `£${t.mrr.toLocaleString("en-GB")}`, sub: `£${t.arr.toLocaleString("en-GB")} a year`, icon: ICON.cash, tone: "bg-emerald-50 text-emerald-600" },
+          { label: "Monthly revenue (MRR)", value: `£${t.mrr.toLocaleString("en-GB")}`, sub: `£${t.arr.toLocaleString("en-GB")} a year`, icon: ICON.cash, tone: "bg-brand-50 text-brand-700" },
           { label: "Paying companies", value: t.paying, sub: `${t.companies} total`, icon: ICON.building, tone: "bg-brand-50 text-brand-600" },
           { label: "On free trial", value: t.trialing, sub: `${t.inactive} inactive`, icon: ICON.clock, tone: "bg-amber-50 text-amber-600" },
           { label: "Orders this month", value: t.ordersThisMonth.toLocaleString("en-GB"), sub: `${t.drivers} active drivers`, icon: ICON.truck, tone: "bg-violet-50 text-violet-600" },
         ].map((s) => (
-          <div key={s.label} className="bg-white rounded-2xl p-5 border border-slate-100 shadow-card">
+          <div key={s.label} className="bg-white rounded-xl p-5 border border-slate-100 shadow-card">
             <div className="flex items-center justify-between mb-3">
               <p className="text-sm font-medium text-slate-500">{s.label}</p>
-              <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${s.tone}`}>
+              <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${s.tone}`}>
                 <Icon d={s.icon} className="w-5 h-5" strokeWidth={2} />
               </div>
             </div>
@@ -102,7 +102,7 @@ export default function PlatformPage() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search company or contact"
-            className="w-full pl-10 pr-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm shadow-card focus:ring-2 focus:ring-brand-500 outline-none"
+            className="w-full pl-10 pr-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm shadow-card focus:ring-2 focus:ring-brand-500 outline-none"
           />
         </div>
         <div className="flex gap-2 overflow-x-auto">
@@ -110,7 +110,7 @@ export default function PlatformPage() {
             <button
               key={f}
               onClick={() => setFilter(f)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap ${filter === f ? "bg-brand-600 text-white" : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap ${filter === f ? "bg-brand-600 text-white" : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"}`}
             >
               {f}
             </button>
@@ -121,13 +121,13 @@ export default function PlatformPage() {
       {rows.length === 0 ? (
         <EmptyState icon={ICON.building} title="No companies here" text="Companies appear when they sign up at /signup." />
       ) : (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-card">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-card">
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[920px]">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200">
                   {["Company", "Plan", "Drivers", "Orders (month)", "Last order", "Joined", ""].map((h) => (
-                    <th key={h} className="p-4 text-left font-semibold text-slate-500 text-xs uppercase tracking-wider">
+                    <th key={h} className="p-4 text-left font-semibold text-slate-500 text-xs">
                       {h}
                     </th>
                   ))}
@@ -154,7 +154,7 @@ export default function PlatformPage() {
                             {c.status === "TRIALING" && c.trialDaysLeft != null ? (c.trialDaysLeft > 0 ? `${c.trialDaysLeft}d left` : "Trial over") : c.status.replace("_", " ").toLowerCase()}
                           </span>
                         </div>
-                        {c.paying && <p className="text-xs text-emerald-700 font-semibold">£{c.price}/mo{c.hasStripe ? " · Stripe" : ""}</p>}
+                        {c.paying && <p className="text-xs text-brand-800 font-semibold">£{c.price}/mo{c.hasStripe ? " · Stripe" : ""}</p>}
                       </td>
                       <td className="p-4 tabular-nums text-slate-700">
                         {c.usage.drivers} <span className="text-slate-400">/ {formatLimit(c.usage.driverLimit)}</span>
@@ -212,7 +212,7 @@ function ManageModal({ row, onClose, onSaved }: { row: Row; onClose: () => void;
           </p>
         )}
         <div>
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Set plan (marks it active)</p>
+          <p className="text-xs font-bold text-slate-500 mb-2">Set plan (marks it active)</p>
           <div className="grid grid-cols-3 gap-2">
             {["STARTER", "PRO", "BUSINESS"].map((p) => (
               <button key={p} disabled={busy} onClick={() => patch({ plan: p, status: "ACTIVE" }, `${row.name} is now on ${p.toLowerCase()}`)} className={`${btnSecondary} ${row.plan === p && row.status === "ACTIVE" ? "!border-brand-400 !text-brand-700" : ""}`}>
@@ -222,7 +222,7 @@ function ManageModal({ row, onClose, onSaved }: { row: Row; onClose: () => void;
           </div>
         </div>
         <div>
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Free trial</p>
+          <p className="text-xs font-bold text-slate-500 mb-2">Free trial</p>
           <div className="grid grid-cols-3 gap-2">
             {[7, 14, 30].map((d) => (
               <button key={d} disabled={busy} onClick={() => patch({ extendTrialDays: d }, `Trial extended by ${d} days`)} className={btnSecondary}>
@@ -238,7 +238,7 @@ function ManageModal({ row, onClose, onSaved }: { row: Row; onClose: () => void;
                 Restore access
               </button>
             ) : (
-              <button disabled={busy} onClick={() => patch({ status: "SUSPENDED" }, "Account paused — they can't sign in")} className="w-full px-4 py-2.5 rounded-xl text-sm font-semibold text-red-600 border border-red-200 hover:bg-red-50">
+              <button disabled={busy} onClick={() => patch({ status: "SUSPENDED" }, "Account paused — they can't sign in")} className="w-full px-4 py-2.5 rounded-lg text-sm font-semibold text-red-600 border border-red-200 hover:bg-red-50">
                 Pause account (block sign-in)
               </button>
             )}

@@ -2,13 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { formatDuration, kmToMiles, routeStats, serviceMinutes, type GeoStop, type LatLng } from "@/lib/route-math";
+import { BASE_STOP_MINUTES, formatDuration, kmToMiles, routeStats, serviceMinutes, type GeoStop, type LatLng } from "@/lib/route-math";
 import { localDateKey } from "@/lib/dates";
 import { formatMoney } from "@/lib/tracking";
 import { api, btnSecondary, btnSuccess, Field, ICON, Icon, inputCls, Modal, Spinner } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import type { Driver, Order, Vehicle } from "./types";
 import type { MapLine, MapMarker } from "@/components/map/LiveMap";
+import { useRoadPath } from "@/components/map/useRoadPath";
 
 const LiveMap = dynamic(() => import("@/components/map/LiveMap"), { ssr: false });
 
@@ -20,6 +21,8 @@ interface OptimiseResult {
   missing: string[];
   before: { distanceKm: number; totalMinutes: number };
   after: { distanceKm: number; totalMinutes: number };
+  road: { distanceKm: number; minutes: number } | null;
+  usedRoads?: boolean;
 }
 
 function clock(start: string, plusMinutes: number) {
@@ -79,12 +82,11 @@ export default function RoutePlanner({
   const optimise = async () => {
     setOptimising(true);
     try {
-      const before = stats.distanceKm;
       const res = await api<OptimiseResult>("/api/routes/optimise", { method: "POST", json: { orderIds: list.map((o) => o.id) } });
       applyGeo(res);
       const byId = new Map(list.map((o) => [o.id, o]));
       setList(res.order.map((id) => byId.get(id)!).filter(Boolean));
-      const saved = kmToMiles(before - res.after.distanceKm);
+      const saved = kmToMiles(res.before.distanceKm - (res.road?.distanceKm ?? res.after.distanceKm));
       toast(saved > 0.5 ? `Optimised — saves about ${saved.toFixed(1)} miles` : "Route is already in the best order");
       if (res.missing.length) toast(`${res.missing.length} postcode(s) couldn't be found — they're at the end`, "info");
     } catch (err) {
@@ -105,7 +107,34 @@ export default function RoutePlanner({
       ),
     [depot, list, stops]
   );
-  const legById = useMemo(() => new Map(stats.legs.map((l) => [l.id, l])), [stats]);
+  const routePoints = useMemo(() => {
+    const pts: [number, number][] = [];
+    if (depot) pts.push([depot.lat, depot.lng]);
+    list.forEach((o) => {
+      const s = stops.get(o.id);
+      if (s) pts.push([s.lat, s.lng]);
+    });
+    return pts;
+  }, [depot, list, stops]);
+  const road = useRoadPath(routePoints, !!depot);
+
+  // Arrival times: real road legs when available, straight-line estimate otherwise
+  const legById = useMemo(() => {
+    const m = new Map(stats.legs.map((l) => [l.id, l]));
+    if (road && road.legs.length === stats.legs.length) {
+      let clockMin = 0;
+      stats.legs.forEach((l, i) => {
+        clockMin += road.legs[i].minutes;
+        m.set(l.id, { ...l, km: road.legs[i].km, driveMinutes: road.legs[i].minutes, arriveAfterMinutes: clockMin });
+        const order = list.find((o) => o.id === l.id);
+        clockMin += BASE_STOP_MINUTES + serviceMinutes(order?.services);
+      });
+    }
+    return m;
+  }, [stats, road, list]);
+  const totals = road
+    ? { distanceKm: road.distanceKm, driveMinutes: road.minutes, totalMinutes: road.minutes + stats.stopMinutes }
+    : { distanceKm: stats.distanceKm, driveMinutes: stats.driveMinutes, totalMinutes: stats.totalMinutes };
 
   const markers: MapMarker[] = useMemo(() => {
     const m: MapMarker[] = [];
@@ -118,7 +147,7 @@ export default function RoutePlanner({
           lat: s.lat,
           lng: s.lng,
           label: String(i + 1),
-          color: highlight === o.id ? "#f97316" : "#4f46e5",
+          color: highlight === o.id ? "#f5b400" : "#0b7a5c",
           title: `${i + 1}. ${o.customerName}`,
           subtitle: `${o.postcode}${o.description ? " · " + o.description : ""}`,
         });
@@ -126,15 +155,10 @@ export default function RoutePlanner({
     return m;
   }, [depot, depotPostcode, list, stops, highlight]);
 
-  const lines: MapLine[] = useMemo(() => {
-    const pts: [number, number][] = [];
-    if (depot) pts.push([depot.lat, depot.lng]);
-    list.forEach((o) => {
-      const s = stops.get(o.id);
-      if (s) pts.push([s.lat, s.lng]);
-    });
-    return [{ id: "route", points: pts, color: "#4f46e5" }];
-  }, [depot, list, stops]);
+  const lines: MapLine[] = useMemo(
+    () => [road ? { id: "route", points: road.path, color: "#0b7a5c" } : { id: "route", points: routePoints, color: "#0b7a5c", dashed: true }],
+    [road, routePoints]
+  );
 
   const fitKey = useMemo(() => Array.from(stops.keys()).sort().join(",") + (depot ? "d" : ""), [stops, depot]);
 
@@ -194,15 +218,15 @@ export default function RoutePlanner({
                 setHighlight(id);
                 rowRefs.current[id]?.scrollIntoView({ behavior: "smooth", block: "center" });
               }}
-              className="h-64 lg:h-[440px] rounded-2xl border border-slate-200"
+              className="h-64 lg:h-[440px] rounded-xl border border-slate-200"
             />
             <div className="grid grid-cols-3 gap-2">
               {[
-                { label: "Distance", value: stats.located ? `${kmToMiles(stats.distanceKm).toFixed(1)} mi` : "—" },
-                { label: "Driving", value: stats.located ? formatDuration(stats.driveMinutes) : "—" },
-                { label: "Finish ~", value: stats.located ? clock(startTime, stats.totalMinutes) : "—" },
+                { label: road ? "Road distance" : "Distance (est.)", value: stats.located ? `${kmToMiles(totals.distanceKm).toFixed(1)} mi` : "—" },
+                { label: "Driving", value: stats.located ? formatDuration(totals.driveMinutes) : "—" },
+                { label: "Last drop ~", value: stats.located ? clock(startTime, totals.totalMinutes) : "—" },
               ].map((s) => (
-                <div key={s.label} className="bg-slate-50 border border-slate-100 rounded-xl px-3 py-2.5 text-center">
+                <div key={s.label} className="bg-slate-50 border border-slate-100 rounded-lg px-3 py-2.5 text-center">
                   <p className="text-base font-bold text-slate-900">{s.value}</p>
                   <p className="text-[11px] text-slate-500 font-medium">{s.label}</p>
                 </div>
@@ -213,7 +237,7 @@ export default function RoutePlanner({
               {optimising ? "Finding the best order…" : "Optimise route automatically"}
             </button>
             <p className="text-[11px] text-slate-400 text-center">
-              Estimates use straight-line distance × 1.3 and include time on site for services.
+              {road ? "Distances and times follow the road network and include time on site." : "Finding the road route… showing a straight-line estimate."}
               {locating && " Locating postcodes…"}
             </p>
           </div>
@@ -256,16 +280,16 @@ export default function RoutePlanner({
           </div>
 
           <div className="flex items-center justify-between mb-2">
-            <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Delivery order · drag to change</p>
+            <p className="text-xs font-bold text-slate-500">Delivery order · drag to change</p>
             <div className="flex gap-2 text-xs">
-              <span className="bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-lg px-2 py-1 font-semibold">{formatMoney(totalValue)}</span>
+              <span className="bg-brand-50 text-brand-800 border border-brand-100 rounded-lg px-2 py-1 font-semibold">{formatMoney(totalValue)}</span>
               {totalServices > 0 && (
                 <span className="bg-violet-50 text-violet-700 border border-violet-100 rounded-lg px-2 py-1 font-semibold">{totalServices} services</span>
               )}
             </div>
           </div>
 
-          <div className="border border-slate-200 rounded-2xl overflow-hidden mb-5 max-h-[420px] overflow-y-auto">
+          <div className="border border-slate-200 rounded-xl overflow-hidden mb-5 max-h-[420px] overflow-y-auto">
             {list.map((order, index) => {
               const leg = legById.get(order.id);
               const located = stops.has(order.id);
@@ -286,10 +310,10 @@ export default function RoutePlanner({
                   onMouseEnter={() => setHighlight(order.id)}
                   onMouseLeave={() => setHighlight(null)}
                   className={`flex items-center gap-3 px-3 sm:px-4 py-3 border-b border-slate-100 last:border-0 cursor-grab active:cursor-grabbing transition-colors ${
-                    highlight === order.id ? "bg-orange-50/60" : "hover:bg-slate-50"
+                    highlight === order.id ? "bg-signal-100/60" : "hover:bg-slate-50"
                   }`}
                 >
-                  <span className="inline-flex items-center justify-center w-7 h-7 flex-shrink-0 bg-gradient-to-br from-brand-500 to-brand-600 text-white rounded-lg text-xs font-bold">
+                  <span className="inline-flex items-center justify-center w-7 h-7 flex-shrink-0 bg-brand-700 text-white rounded-full text-xs font-bold tabular">
                     {index + 1}
                   </span>
                   <div className="flex-1 min-w-0">
@@ -333,7 +357,7 @@ export default function RoutePlanner({
             })}
           </div>
 
-          {error && <div className="mb-4 bg-red-50 border border-red-100 text-red-700 p-3 rounded-xl text-sm">{error}</div>}
+          {error && <div className="mb-4 bg-red-50 border border-red-100 text-red-700 p-3 rounded-lg text-sm">{error}</div>}
 
           <div className="flex gap-3 justify-end">
             <button type="button" onClick={onClose} className={btnSecondary}>

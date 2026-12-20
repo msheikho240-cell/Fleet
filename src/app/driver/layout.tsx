@@ -6,7 +6,7 @@ export default function DriverLayout({ children }: { children: React.ReactNode }
   return (
     <div className="lg:flex min-h-screen">
       <Sidebar items={driverNav} role="Driver app" />
-      <main className="flex-1 min-w-0 bg-slate-50">{children}</main>
+      <main className="flex-1 min-w-0 bg-paper">{children}</main>
     </div>
   );
 }

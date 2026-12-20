@@ -59,7 +59,7 @@ export default function PrintManifest({ params }: { params: { id: string } }) {
 
       <header className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-6">
         <div>
-          <p className="text-xs uppercase tracking-widest text-slate-500">{data.company?.name || "Delivery"} · Driver manifest</p>
+          <p className="text-xs text-slate-500">{data.company?.name || "Delivery"} · Driver manifest</p>
           <h1 className="text-2xl font-bold">{route.name}</h1>
           <p className="text-sm text-slate-600">
             {new Date(route.date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}

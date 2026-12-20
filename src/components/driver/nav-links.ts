@@ -39,3 +39,12 @@ export function googleRouteLink(stops: Place[]) {
 export function smsLink(phone: string, body: string) {
   return `sms:${phone.replace(/[^\d+]/g, "")}?&body=${encodeURIComponent(body)}`;
 }
+
+/** WhatsApp chat with a message ready to send. UK numbers like 07700 900123 become 447700900123. */
+export function whatsappLink(phone: string, text: string) {
+  let digits = phone.replace(/[^\d+]/g, "");
+  if (digits.startsWith("+")) digits = digits.slice(1);
+  else if (digits.startsWith("00")) digits = digits.slice(2);
+  else if (digits.startsWith("0")) digits = `44${digits.slice(1)}`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+}

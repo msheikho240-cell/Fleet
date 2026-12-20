@@ -9,7 +9,7 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
   return (
     <div className="lg:flex min-h-screen">
       <Sidebar items={nav} role="Platform owner" />
-      <main className="flex-1 min-w-0 bg-slate-50">{children}</main>
+      <main className="flex-1 min-w-0 bg-paper">{children}</main>
     </div>
   );
 }

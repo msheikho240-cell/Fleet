@@ -98,7 +98,7 @@ export default function DispatchPage() {
   const stat = (keys: string[]) => keys.reduce((s, k) => s + (counts[k] || 0), 0);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 animate-fade-in">
+    <div className={`p-4 sm:p-6 lg:p-8 animate-fade-in ${selected.length ? "pb-28" : ""}`}>
       <PageHeader
         title="Dispatch Centre"
         subtitle={`${total} order${total === 1 ? "" : "s"}${statusFilter ? ` · ${STATUS_LABELS[statusFilter]}` : ""} · ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}`}
@@ -120,25 +120,28 @@ export default function DispatchPage() {
       {/* Stat cards (click to filter) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
         {[
-          { label: "Pending", filter: "PENDING", count: stat(["PENDING"]), icon: ICON.clock, gradient: "from-slate-500 to-slate-600", bg: "bg-white" },
-          { label: "On the road", filter: "OUT_FOR_DELIVERY", count: stat(["ASSIGNED", "IN_TRANSIT", "OUT_FOR_DELIVERY"]), icon: ICON.truck, gradient: "from-amber-500 to-orange-500", bg: "bg-white" },
-          { label: "Delivered", filter: "DELIVERED", count: stat(["DELIVERED"]), icon: ICON.check, gradient: "from-emerald-500 to-emerald-600", bg: "bg-white" },
-          { label: "Failed", filter: "FAILED", count: stat(["FAILED"]), icon: ICON.close, gradient: "from-red-500 to-rose-500", bg: "bg-white" },
-        ].map((s) => (
-          <button
-            key={s.label}
-            onClick={() => setStatusFilter(statusFilter === s.filter ? "" : s.filter)}
-            className={`${s.bg} text-left rounded-2xl p-4 sm:p-5 border shadow-card hover:shadow-card-hover transition-all ${
-              statusFilter === s.filter ? "border-brand-300 ring-2 ring-brand-100" : "border-slate-100"
-            }`}
-          >
-            <div className={`w-10 h-10 mb-3 bg-gradient-to-br ${s.gradient} rounded-xl flex items-center justify-center`}>
-              <Icon d={s.icon} className="w-5 h-5 text-white" strokeWidth={2} />
-            </div>
-            <p className="text-2xl sm:text-3xl font-bold text-slate-900">{s.count}</p>
-            <p className="text-sm text-slate-500 font-medium">{s.label}</p>
-          </button>
-        ))}
+          { label: "Waiting to plan", filter: "PENDING", count: stat(["PENDING"]), icon: ICON.clock, bar: "bg-slate-400", ink: "text-slate-500" },
+          { label: "On a route", filter: "ASSIGNED", count: stat(["ASSIGNED", "IN_TRANSIT", "OUT_FOR_DELIVERY"]), icon: ICON.truck, bar: "bg-signal-500", ink: "text-signal-700" },
+          { label: "Delivered", filter: "DELIVERED", count: stat(["DELIVERED"]), icon: ICON.check, bar: "bg-brand-600", ink: "text-brand-700" },
+          { label: "Failed", filter: "FAILED", count: stat(["FAILED"]), icon: ICON.close, bar: "bg-red-500", ink: "text-red-600" },
+        ].map((s) => {
+          const active = statusFilter === s.filter;
+          return (
+            <button
+              key={s.label}
+              onClick={() => setStatusFilter(active ? "" : s.filter)}
+              aria-pressed={active}
+              className={`relative overflow-hidden bg-white text-left rounded-xl p-4 sm:p-5 border transition-colors ${active ? "border-ink" : "border-slate-200 hover:border-slate-300"}`}
+            >
+              <span className={`absolute inset-x-0 top-0 h-[3px] ${s.bar}`} />
+              <div className="flex items-start justify-between">
+                <p className="text-sm font-medium text-slate-600">{s.label}</p>
+                <Icon d={s.icon} className={`w-5 h-5 ${s.ink}`} strokeWidth={2} />
+              </div>
+              <p className="text-3xl sm:text-4xl font-extrabold text-ink tabular mt-2 font-wide">{s.count}</p>
+            </button>
+          );
+        })}
       </div>
 
       {/* Search + filters */}
@@ -149,7 +152,7 @@ export default function DispatchPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search name, postcode, tracking, phone…"
-            className="w-full pl-10 pr-3 py-2.5 bg-white border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent outline-none shadow-card"
+            className="w-full pl-10 pr-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent outline-none shadow-card"
           />
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
@@ -160,7 +163,7 @@ export default function DispatchPage() {
               <button
                 key={s || "all"}
                 onClick={() => setStatusFilter(s)}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                   active ? "bg-brand-600 text-white shadow-glow" : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
                 }`}
               >
@@ -175,7 +178,7 @@ export default function DispatchPage() {
 
       {/* Selection bar */}
       {selected.length > 0 && (
-        <div className="sticky top-14 lg:top-2 z-30 mb-4 flex flex-wrap items-center justify-between gap-3 bg-slate-900 text-white rounded-2xl px-4 py-3 shadow-xl animate-slide-up">
+        <div className="fixed z-40 bottom-4 left-4 right-4 lg:left-[19rem] lg:right-8 flex flex-wrap items-center justify-between gap-3 bg-slate-900 text-white rounded-xl px-4 py-3 shadow-2xl animate-slide-up pb-safe">
           <span className="text-sm font-medium">
             {selected.length} selected ·{" "}
             {formatMoney(selectedOrders.reduce((s, o) => s + (o.sellingPrice || 0) + o.services.reduce((a, x) => a + x.price, 0), 0))}
@@ -192,7 +195,7 @@ export default function DispatchPage() {
       )}
 
       {/* Orders table */}
-      <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-card">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-card">
         <div className="overflow-x-auto">
           <table className="w-full text-sm min-w-[860px]">
             <thead>
@@ -208,7 +211,7 @@ export default function DispatchPage() {
                   />
                 </th>
                 {["Tracking", "Customer", "Address", "Value", "Services", "Status", "Driver"].map((h) => (
-                  <th key={h} className="p-4 text-left font-semibold text-slate-500 text-xs uppercase tracking-wider">
+                  <th key={h} className="p-4 text-left font-semibold text-slate-500 text-xs">
                     {h}
                   </th>
                 ))}

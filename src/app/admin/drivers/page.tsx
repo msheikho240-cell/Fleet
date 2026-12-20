@@ -58,7 +58,7 @@ export default function DriversPage() {
         }
       />
 
-      <div className="bg-brand-50 border border-brand-100 text-brand-900 rounded-2xl px-5 py-4 mb-6 text-sm flex gap-3">
+      <div className="bg-brand-50 border border-brand-100 text-brand-900 rounded-xl px-5 py-4 mb-6 text-sm flex gap-3">
         <Icon d={ICON.phone} className="w-5 h-5 text-brand-500 flex-shrink-0 mt-0.5" />
         <p>
           Drivers sign in on their phone at <b>{host}/login</b>, then use <b>Add to Home Screen</b> to install it
@@ -69,13 +69,13 @@ export default function DriversPage() {
       {drivers.length === 0 ? (
         <EmptyState icon={ICON.users} title="No drivers yet" text="Add your first driver — they'll get their own login for the driver app." />
       ) : (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-card">
+        <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-card">
           <div className="overflow-x-auto">
             <table className="w-full text-sm min-w-[640px]">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200">
                   {["Driver", "Phone", "Location", "Status", ""].map((h) => (
-                    <th key={h} className="p-4 text-left font-semibold text-slate-500 text-xs uppercase tracking-wider">
+                    <th key={h} className="p-4 text-left font-semibold text-slate-500 text-xs">
                       {h}
                     </th>
                   ))}
@@ -89,10 +89,10 @@ export default function DriversPage() {
                       <td className="p-4">
                         <div className="flex items-center gap-3">
                           <div className="relative">
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-brand-400 to-brand-600 flex items-center justify-center text-white font-bold">
+                            <div className="w-10 h-10 rounded-full bg-ink-700 flex items-center justify-center text-white font-bold">
                               {d.name.charAt(0).toUpperCase()}
                             </div>
-                            {live && <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 ring-2 ring-white" />}
+                            {live && <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-brand-600 ring-2 ring-white" />}
                           </div>
                           <div>
                             <p className="font-semibold text-slate-900">{d.name}</p>
@@ -103,7 +103,7 @@ export default function DriversPage() {
                       <td className="p-4 text-slate-600">{d.phone ? <a href={`tel:${d.phone}`} className="hover:text-brand-600">{d.phone}</a> : "—"}</td>
                       <td className="p-4">
                         {live ? (
-                          <Link href="/admin/live" className="text-emerald-600 font-semibold text-xs">
+                          <Link href="/admin/live" className="text-brand-700 font-semibold text-xs">
                             ● Live now
                           </Link>
                         ) : (
@@ -111,8 +111,8 @@ export default function DriversPage() {
                         )}
                       </td>
                       <td className="p-4">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold ${d.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${d.active ? "bg-emerald-500" : "bg-slate-400"}`} />
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold ${d.active ? "bg-brand-50 text-brand-800" : "bg-slate-100 text-slate-500"}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${d.active ? "bg-brand-600" : "bg-slate-400"}`} />
                           {d.active ? "Active" : "Inactive"}
                         </span>
                       </td>
@@ -181,7 +181,7 @@ function AddDriverModal({ onClose, onSaved }: { onClose: () => void; onSaved: ()
           </Field>
         </div>
         {error && (
-          <div className="bg-red-50 border border-red-100 text-red-700 p-3 rounded-xl text-sm">
+          <div className="bg-red-50 border border-red-100 text-red-700 p-3 rounded-lg text-sm">
             {error}{" "}
             {upgrade && (
               <Link href="/admin/settings?tab=billing" className="font-semibold underline">

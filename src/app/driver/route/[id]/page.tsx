@@ -7,7 +7,8 @@ import { FAILURE_REASONS, formatMoney, trackingUrl } from "@/lib/tracking";
 import { api, ICON, Icon, PageLoader, Spinner, StatusBadge } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import SignaturePad, { type SignaturePadHandle } from "@/components/ui/SignaturePad";
-import { appleMapsLink, googleMapsLink, smsLink, wazeLink } from "@/components/driver/nav-links";
+import { appleMapsLink, googleMapsLink, smsLink, wazeLink, whatsappLink } from "@/components/driver/nav-links";
+import { WazeIcon, WhatsAppIcon } from "@/components/driver/icons";
 import { useLocationSharing } from "@/components/driver/useLocationSharing";
 
 interface Order {
@@ -61,7 +62,6 @@ export default function StopPage({ params }: { params: { id: string } }) {
   const [hasSignature, setHasSignature] = useState(false);
   const [reason, setReason] = useState("");
   const [reasonNote, setReasonNote] = useState("");
-  const [navOpen, setNavOpen] = useState(false);
   const sig = useRef<SignaturePadHandle>(null);
   useLocationSharing(true);
 
@@ -161,7 +161,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
       </div>
 
       {/* Customer */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-card overflow-hidden mb-4">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-card overflow-hidden mb-4">
         <div className="p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -179,59 +179,64 @@ export default function StopPage({ params }: { params: { id: string } }) {
           {order.services.length > 0 && (
             <div className="mt-3 space-y-1.5">
               {order.services.map((s) => (
-                <div key={s.id} className="flex items-center justify-between bg-violet-50 border border-violet-100 rounded-xl px-3 py-2">
+                <div key={s.id} className="flex items-center justify-between bg-violet-50 border border-violet-100 rounded-lg px-3 py-2">
                   <span className="text-sm font-semibold text-violet-800">🔧 {s.name}</span>
                   {s.notes && <span className="text-xs text-violet-600">{s.notes}</span>}
                 </div>
               ))}
             </div>
           )}
-          {order.notes && <p className="text-sm bg-amber-50 text-amber-900 rounded-xl px-3 py-2.5 mt-3">📝 {order.notes}</p>}
+          {order.notes && <p className="text-sm bg-amber-50 text-amber-900 rounded-lg px-3 py-2.5 mt-3">📝 {order.notes}</p>}
           {total > 0 && <p className="text-xs text-slate-400 mt-3">Order value {formatMoney(total)}</p>}
         </div>
 
-        {/* Quick actions */}
-        <div className="grid grid-cols-3 border-t border-slate-100 divide-x divide-slate-100">
-          <button onClick={() => setNavOpen(!navOpen)} className="flex flex-col items-center gap-1 py-3.5 text-brand-700 font-semibold text-sm active:bg-slate-50">
-            <Icon d={ICON.map} className="w-6 h-6" />
-            Navigate
-          </button>
+        {/* Navigation — both apps one tap away */}
+        <div className="grid grid-cols-2 gap-2 px-5 pb-3">
+          <a href={googleMapsLink(place)} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 py-3.5 rounded-lg bg-brand-700 text-white font-semibold active:scale-[0.98] transition">
+            <Icon d={ICON.map} className="w-5 h-5" />
+            Google Maps
+          </a>
+          <a href={wazeLink(place)} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 py-3.5 rounded-lg bg-[#33ccff] text-ink font-semibold active:scale-[0.98] transition">
+            <WazeIcon />
+            Waze
+          </a>
+        </div>
+        <p className="px-5 pb-4 text-xs text-slate-500">
+          On an iPhone?{" "}
+          <a href={appleMapsLink(place)} target="_blank" rel="noreferrer" className="font-semibold text-ink underline underline-offset-2">
+            Open in Apple Maps
+          </a>
+        </p>
+
+        {/* Contact the customer */}
+        <div className="grid grid-cols-3 border-t border-slate-200 divide-x divide-slate-200">
           {order.customerPhone ? (
-            <a href={`tel:${order.customerPhone}`} className="flex flex-col items-center gap-1 py-3.5 text-slate-700 font-semibold text-sm active:bg-slate-50">
-              <Icon d={ICON.phone} className="w-6 h-6" />
-              Call
-            </a>
+            <>
+              <a href={`tel:${order.customerPhone}`} className="flex flex-col items-center gap-1 py-3.5 text-ink font-semibold text-sm active:bg-paper">
+                <Icon d={ICON.phone} className="w-5 h-5" />
+                Call
+              </a>
+              <a
+                href={whatsappLink(order.customerPhone, `Hi ${firstName}, it's your delivery driver. I'm on my way with your order. You can follow the van here: ${link}`)}
+                target="_blank"
+                rel="noreferrer"
+                className="flex flex-col items-center gap-1 py-3.5 text-ink font-semibold text-sm active:bg-paper"
+              >
+                <WhatsAppIcon />
+                WhatsApp
+              </a>
+              <a
+                href={smsLink(order.customerPhone, `Hi ${firstName}, it's your delivery driver. I'm on my way with your order. Track me here: ${link}`)}
+                className="flex flex-col items-center gap-1 py-3.5 text-ink font-semibold text-sm active:bg-paper"
+              >
+                <Icon d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" className="w-5 h-5" />
+                Text
+              </a>
+            </>
           ) : (
-            <span className="flex flex-col items-center gap-1 py-3.5 text-slate-300 font-semibold text-sm">
-              <Icon d={ICON.phone} className="w-6 h-6" />
-              No phone
-            </span>
-          )}
-          {order.customerPhone ? (
-            <a
-              href={smsLink(order.customerPhone, `Hi ${firstName}, it's your delivery driver — I'm on my way with your order. Track me here: ${link}`)}
-              className="flex flex-col items-center gap-1 py-3.5 text-slate-700 font-semibold text-sm active:bg-slate-50"
-            >
-              <Icon d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" className="w-6 h-6" />
-              Text
-            </a>
-          ) : (
-            <span className="flex flex-col items-center gap-1 py-3.5 text-slate-300 font-semibold text-sm">—</span>
+            <span className="col-span-3 text-center py-3.5 text-sm text-slate-400">No phone number on this order</span>
           )}
         </div>
-        {navOpen && (
-          <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 border-t border-slate-100 animate-slide-up">
-            {[
-              ["Google Maps", googleMapsLink(place)],
-              ["Waze", wazeLink(place)],
-              ["Apple Maps", appleMapsLink(place)],
-            ].map(([label, href]) => (
-              <a key={label} href={href} target="_blank" rel="noreferrer" className="text-center text-sm font-semibold bg-white border border-slate-200 rounded-xl py-2.5 active:scale-95 transition">
-                {label}
-              </a>
-            ))}
-          </div>
-        )}
       </div>
 
       {/* Actions */}
@@ -246,16 +251,16 @@ export default function StopPage({ params }: { params: { id: string } }) {
                 }
               }}
               disabled={busy}
-              className="w-full py-4 rounded-2xl bg-orange-500 text-white font-bold text-base shadow-card active:scale-[0.99] disabled:opacity-50"
+              className="w-full py-4 rounded-xl bg-signal-400 text-ink font-bold text-base active:scale-[0.99] disabled:opacity-50"
             >
               I&apos;m heading here now
             </button>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <button onClick={() => setMode("fail")} className="py-4 rounded-2xl bg-white border-2 border-red-200 text-red-600 font-bold active:scale-[0.99]">
+            <button onClick={() => setMode("fail")} className="py-4 rounded-xl bg-white border-2 border-red-200 text-red-600 font-bold active:scale-[0.99]">
               Can&apos;t deliver
             </button>
-            <button onClick={() => setMode("deliver")} className="py-4 rounded-2xl bg-emerald-600 text-white font-bold shadow-card active:scale-[0.99]">
+            <button onClick={() => setMode("deliver")} className="py-4 rounded-xl bg-brand-700 text-white font-bold active:scale-[0.99]">
               Deliver
             </button>
           </div>
@@ -263,7 +268,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
       )}
 
       {active && mode === "deliver" && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-card p-5 space-y-5 animate-slide-up">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-card p-5 space-y-5 animate-slide-up">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-lg text-slate-900">Proof of delivery</h2>
             <button onClick={() => setMode("view")} className="text-sm text-slate-500">
@@ -276,14 +281,14 @@ export default function StopPage({ params }: { params: { id: string } }) {
             {photoUrl ? (
               <div className="relative">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={photoUrl} alt="Delivery" className="w-full max-h-72 object-cover rounded-2xl border border-slate-200" />
+                <img src={photoUrl} alt="Delivery" className="w-full max-h-72 object-cover rounded-xl border border-slate-200" />
                 <label className="absolute bottom-3 right-3 bg-white/90 backdrop-blur text-sm font-semibold px-3 py-1.5 rounded-lg cursor-pointer">
                   Retake
                   <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="hidden" />
                 </label>
               </div>
             ) : (
-              <label className="flex flex-col items-center justify-center gap-2 h-36 rounded-2xl border-2 border-dashed border-brand-200 bg-brand-50/40 text-brand-700 font-semibold cursor-pointer active:scale-[0.99]">
+              <label className="flex flex-col items-center justify-center gap-2 h-36 rounded-xl border-2 border-dashed border-brand-200 bg-brand-50/40 text-brand-700 font-semibold cursor-pointer active:scale-[0.99]">
                 <Icon d={ICON.camera} className="w-8 h-8" />
                 Take photo
                 <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="hidden" />
@@ -297,7 +302,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
               value={recipient}
               onChange={(e) => setRecipient(e.target.value)}
               placeholder={`e.g. ${firstName} / neighbour at no. 12`}
-              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-base focus:ring-2 focus:ring-brand-500 outline-none"
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg text-base focus:ring-2 focus:ring-brand-500 outline-none"
             />
           </div>
 
@@ -309,7 +314,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
           <button
             onClick={complete}
             disabled={busy || (!photo && !hasSignature)}
-            className="w-full py-4 rounded-2xl bg-emerald-600 text-white font-bold text-base shadow-card disabled:opacity-40 flex items-center justify-center gap-2"
+            className="w-full py-4 rounded-xl bg-brand-700 text-white font-bold text-base disabled:opacity-40 flex items-center justify-center gap-2"
           >
             {busy && <Spinner className="w-5 h-5 text-white" />}
             {busy ? "Uploading…" : "Complete delivery"}
@@ -318,7 +323,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
       )}
 
       {active && mode === "fail" && (
-        <div className="bg-white rounded-2xl border border-red-200 shadow-card p-5 space-y-4 animate-slide-up">
+        <div className="bg-white rounded-xl border border-red-200 shadow-card p-5 space-y-4 animate-slide-up">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-lg text-slate-900">Why couldn&apos;t you deliver?</h2>
             <button onClick={() => setMode("view")} className="text-sm text-slate-500">
@@ -330,7 +335,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
               <button
                 key={r}
                 onClick={() => setReason(r)}
-                className={`py-3 px-3 rounded-xl text-sm font-semibold border-2 text-left ${reason === r ? "border-red-500 bg-red-50 text-red-700" : "border-slate-200 text-slate-700"}`}
+                className={`py-3 px-3 rounded-lg text-sm font-semibold border-2 text-left ${reason === r ? "border-red-500 bg-red-50 text-red-700" : "border-slate-200 text-slate-700"}`}
               >
                 {r}
               </button>
@@ -340,35 +345,35 @@ export default function StopPage({ params }: { params: { id: string } }) {
             value={reasonNote}
             onChange={(e) => setReasonNote(e.target.value)}
             placeholder="Anything else? (optional)"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-400 outline-none"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-red-400 outline-none"
           />
-          <button onClick={fail} disabled={busy || (!reason && !reasonNote.trim())} className="w-full py-4 rounded-2xl bg-red-600 text-white font-bold disabled:opacity-40">
+          <button onClick={fail} disabled={busy || (!reason && !reasonNote.trim())} className="w-full py-4 rounded-xl bg-red-600 text-white font-bold disabled:opacity-40">
             {busy ? "Saving…" : "Mark as failed"}
           </button>
         </div>
       )}
 
       {!active && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-card p-5 space-y-3">
+        <div className="bg-white rounded-xl border border-slate-200 shadow-card p-5 space-y-3">
           {order.status === "FAILED" ? (
             <p className="text-red-700 font-semibold">Not delivered: {order.failureReason}</p>
           ) : (
             <>
-              <p className="font-bold text-emerald-700">Delivered{order.recipientName ? ` — received by ${order.recipientName}` : ""}</p>
+              <p className="font-bold text-brand-800">Delivered{order.recipientName ? ` — received by ${order.recipientName}` : ""}</p>
               <div className="grid grid-cols-2 gap-2">
                 {order.proofPhoto && (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={order.proofPhoto} alt="Proof" className="rounded-xl border border-slate-200 aspect-square object-cover w-full" />
+                  <img src={order.proofPhoto} alt="Proof" className="rounded-lg border border-slate-200 aspect-square object-cover w-full" />
                 )}
                 {order.proofSignature && (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={order.proofSignature} alt="Signature" className="rounded-xl border border-slate-200 aspect-square object-contain bg-white w-full p-2" />
+                  <img src={order.proofSignature} alt="Signature" className="rounded-lg border border-slate-200 aspect-square object-contain bg-white w-full p-2" />
                 )}
               </div>
             </>
           )}
           {nextStop && (
-            <button onClick={goNext} className="w-full py-3.5 rounded-2xl bg-brand-600 text-white font-bold">
+            <button onClick={goNext} className="w-full py-3.5 rounded-xl bg-brand-600 text-white font-bold">
               Next stop →
             </button>
           )}

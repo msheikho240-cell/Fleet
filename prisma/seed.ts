@@ -29,6 +29,8 @@ async function main() {
     },
   });
   console.log("Company:", company.name);
+  // Move companies still on the old default colour to the new brand green
+  await prisma.company.updateMany({ where: { brandColor: "#4f46e5" }, data: { brandColor: "#0b7a5c" } });
 
   // 2. Anything created before companies existed belongs to it
   const moved = await Promise.all([

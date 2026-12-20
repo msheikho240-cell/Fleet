@@ -8,6 +8,7 @@ import { routeStats, serviceMinutes } from "@/lib/route-math";
 import { logEvents } from "@/lib/events";
 import { ROUTE_ORDER_SELECT } from "@/lib/routes";
 import { checkActive, getCompanyDepot } from "@/lib/company";
+import { roadRoute } from "@/lib/roads";
 import { z } from "zod";
 
 export async function GET(req: NextRequest) {
@@ -113,6 +114,15 @@ export async function POST(req: NextRequest) {
       })
     );
 
+    // Prefer real road distance/time; on-site minutes come from the straight-line stats
+    const orderedPts = sequence
+      .map((s) => byId.get(s.id))
+      .filter((o): o is NonNullable<typeof o> => !!o && o.latitude != null && o.longitude != null)
+      .map((o) => ({ lat: o.latitude!, lng: o.longitude! }));
+    const road = depot && orderedPts.length ? await roadRoute([depot, ...orderedPts]) : null;
+    const distanceKm = road ? road.distanceKm : stats.located ? stats.distanceKm : null;
+    const totalMinutes = road ? road.minutes + stats.stopMinutes : stats.located ? stats.totalMinutes : null;
+
     const route = await prisma.$transaction(async (tx) => {
       const r = await tx.route.create({
         data: {
@@ -121,8 +131,8 @@ export async function POST(req: NextRequest) {
           companyId,
           driverId: driver.id,
           vehicleId: vehicle?.id,
-          distanceKm: stats.located ? Math.round(stats.distanceKm * 10) / 10 : null,
-          estimatedMinutes: stats.located ? Math.round(stats.totalMinutes) : null,
+          distanceKm: distanceKm != null ? Math.round(distanceKm * 10) / 10 : null,
+          estimatedMinutes: totalMinutes != null ? Math.round(totalMinutes) : null,
         },
       });
       for (const item of sequence) {

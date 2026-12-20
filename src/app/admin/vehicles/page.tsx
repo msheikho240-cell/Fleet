@@ -74,10 +74,10 @@ export default function VehiclesPage() {
       ) : (
         <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {vehicles.map((v) => (
-            <div key={v.id} className={`bg-white rounded-2xl border p-5 shadow-card ${v.active ? "border-slate-200" : "border-slate-100 opacity-60"}`}>
+            <div key={v.id} className={`bg-white rounded-xl border p-5 shadow-card ${v.active ? "border-slate-200" : "border-slate-100 opacity-60"}`}>
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-lg bg-ink flex items-center justify-center">
                     <Icon d={ICON.truck} className="w-6 h-6 text-white" />
                   </div>
                   <div>
@@ -88,7 +88,7 @@ export default function VehiclesPage() {
                     </p>
                   </div>
                 </div>
-                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${v.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${v.active ? "bg-brand-50 text-brand-800" : "bg-slate-100 text-slate-500"}`}>
                   {v.active ? "In service" : "Retired"}
                 </span>
               </div>
@@ -107,7 +107,7 @@ export default function VehiclesPage() {
         <Modal title="Add van" icon={ICON.truck} onClose={() => setAdding(false)}>
           <form onSubmit={add} className="space-y-3">
             <Field label="Registration *">
-              <input value={form.registration} onChange={(e) => setForm({ ...form, registration: e.target.value })} className={`${inputCls} uppercase font-mono`} required placeholder="AB12 CDE" />
+              <input value={form.registration} onChange={(e) => setForm({ ...form, registration: e.target.value })} className={`${inputCls} uppercase placeholder:normal-case`} required placeholder="AB12 CDE" />
             </Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Make *">

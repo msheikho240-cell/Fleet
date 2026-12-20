@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { niceAxis, useWidth } from "./useWidth";
 
-const SERIES = "#4f46e5"; // single series: the brand colour
+const SERIES = "#0b7a5c"; // single series: the brand colour
 const GRID = "#e7e7e7";
 const AXIS = "#c2c2c2";
 
@@ -76,7 +76,7 @@ export default function RevenueArea({ data }: { data: { date: string; revenue: n
       </svg>
       {h && hover != null && (
         <div
-          className="pointer-events-none absolute top-0 bg-slate-900 text-white rounded-xl px-3 py-2 text-xs shadow-xl whitespace-nowrap"
+          className="pointer-events-none absolute top-0 bg-slate-900 text-white rounded-lg px-3 py-2 text-xs shadow-xl whitespace-nowrap"
           style={{ left: `${(x(hover) / W) * 100}%`, transform: hover > data.length * 0.7 ? "translateX(-108%)" : "translateX(10px)" }}
         >
           <p className="font-semibold">{label(h.date)}</p>

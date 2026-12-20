@@ -102,7 +102,7 @@ const SignaturePad = forwardRef<SignaturePadHandle, { onChange?: (hasInk: boolea
         onPointerUp={up}
         onPointerCancel={up}
         onPointerLeave={up}
-        className="w-full h-44 bg-white rounded-2xl border-2 border-dashed border-slate-300 touch-none cursor-crosshair"
+        className="w-full h-44 bg-white rounded-xl border-2 border-dashed border-slate-300 touch-none cursor-crosshair"
       />
       {!hasInk && (
         <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-slate-300 text-sm font-medium">

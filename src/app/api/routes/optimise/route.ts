@@ -3,6 +3,7 @@ import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
 import { ensureOrderCoordinates } from "@/lib/geo";
 import { getCompanyDepot } from "@/lib/company";
+import { roadDurations, roadRoute } from "@/lib/roads";
 import { optimiseStops, routeStats, serviceMinutes, type GeoStop } from "@/lib/route-math";
 import { z } from "zod";
 
@@ -58,11 +59,21 @@ export async function POST(req: NextRequest) {
   const before = routeStats(depot, stops);
 
   let order = body.orderIds;
+  let usedRoads = false;
   if (body.optimise && depot && stops.length > 1) {
+    // Real driving times between every stop when the routing service answers, straight lines otherwise
+    const matrix = await roadDurations([depot, ...stops]);
+    usedRoads = !!matrix;
     // Located stops in the best order; stops we couldn't find stay at the end
-    order = [...optimiseStops(depot, stops, body.returnToDepot), ...missing];
+    order = [...optimiseStops(depot, stops, body.returnToDepot, matrix), ...missing];
   }
   const after = routeStats(depot, order.map((id) => stopById.get(id) || null));
+
+  // Distance/time along the actual roads for the final order
+  const located = order.map((id) => stopById.get(id)).filter((s): s is GeoStop => !!s);
+  const road = depot && located.length ? await roadRoute([depot, ...located]) : null;
+  const roadBefore =
+    body.optimise && depot && stops.length > 1 && road ? await roadRoute([depot, ...body.orderIds.map((id) => stopById.get(id)).filter((s): s is GeoStop => !!s)]) : null;
 
   return NextResponse.json({
     depot,
@@ -70,7 +81,9 @@ export async function POST(req: NextRequest) {
     stops,
     order,
     missing,
-    before: { distanceKm: before.distanceKm, totalMinutes: before.totalMinutes },
+    usedRoads,
+    before: roadBefore ? { distanceKm: roadBefore.distanceKm, totalMinutes: roadBefore.minutes } : { distanceKm: before.distanceKm, totalMinutes: before.totalMinutes },
     after,
+    road: road ? { distanceKm: road.distanceKm, minutes: road.minutes, legs: road.legs } : null,
   });
 }

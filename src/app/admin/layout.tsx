@@ -31,7 +31,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <div className="lg:flex min-h-screen">
       <Sidebar items={items} role={company?.name || "Admin"} />
-      <main className="flex-1 min-w-0 bg-slate-50">
+      <main className="flex-1 min-w-0 bg-paper">
         {sub?.message && (
           <div
             className={`no-print flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 lg:px-8 py-2.5 text-sm font-medium ${

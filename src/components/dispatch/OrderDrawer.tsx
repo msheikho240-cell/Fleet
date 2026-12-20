@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { formatMoney, STATUS_LABELS, statusStyle, trackingUrl } from "@/lib/tracking";
 import { api, btnDanger, btnSecondary, ICON, Icon, Spinner, StatusBadge, Stars } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
+import { whatsappLink } from "@/components/driver/nav-links";
+import { WhatsAppIcon } from "@/components/driver/icons";
 
 interface FullOrder {
   id: string;
@@ -110,7 +112,7 @@ export default function OrderDrawer({
         ) : (
           <>
             {/* Header */}
-            <div className="p-5 border-b border-slate-100" style={{ background: `linear-gradient(135deg, ${statusStyle(order.status).hex}14, transparent)` }}>
+            <div className="p-5 border-b border-slate-200 border-t-4" style={{ borderTopColor: statusStyle(order.status).hex }}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="font-mono text-xs text-slate-500">{order.trackingNumber}</p>
@@ -118,12 +120,12 @@ export default function OrderDrawer({
                   <div className="flex items-center gap-2 mt-2 flex-wrap">
                     <StatusBadge status={order.status} />
                     {order.source !== "dashboard" && (
-                      <span className="text-[11px] font-semibold uppercase tracking-wide bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md">via {order.source}</span>
+                      <span className="text-[11px] font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md">via {order.source}</span>
                     )}
                     {order.externalRef && <span className="text-[11px] text-slate-500">Ref {order.externalRef}</span>}
                   </div>
                 </div>
-                <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+                <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
                   <Icon d={ICON.close} />
                 </button>
               </div>
@@ -140,23 +142,33 @@ export default function OrderDrawer({
                   </div>
                 </div>
                 {order.customerPhone && (
-                  <a href={`tel:${order.customerPhone}`} className="flex gap-3 text-brand-700 hover:underline">
+                  <div className="flex items-center gap-3">
                     <Icon d={ICON.phone} className="w-5 h-5 text-slate-400" />
-                    {order.customerPhone}
-                  </a>
+                    <a href={`tel:${order.customerPhone}`} className="text-brand-700 hover:underline">
+                      {order.customerPhone}
+                    </a>
+                    <a
+                      href={whatsappLink(order.customerPhone, `Hi ${order.customerName.split(" ")[0]}, it's ${"your delivery team"} about order ${order.trackingNumber}. You can track it here: ${link}`)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold border border-slate-200 rounded-lg px-2.5 py-1.5 hover:bg-paper"
+                    >
+                      <WhatsAppIcon className="w-4 h-4 text-[#25d366]" /> WhatsApp
+                    </a>
+                  </div>
                 )}
                 {order.customerEmail && <p className="pl-8 text-slate-600">{order.customerEmail}</p>}
               </section>
 
               {(order.description || order.notes) && (
-                <section className="bg-slate-50 rounded-xl p-4 text-sm space-y-1.5 border border-slate-100">
+                <section className="bg-slate-50 rounded-lg p-4 text-sm space-y-1.5 border border-slate-100">
                   {order.description && <p className="text-slate-800 font-medium">{order.description}</p>}
                   {order.notes && <p className="text-amber-800 bg-amber-50 rounded-lg px-3 py-2 text-xs">📝 {order.notes}</p>}
                 </section>
               )}
 
               {/* Money */}
-              <section className="border border-slate-200 rounded-xl divide-y divide-slate-100 text-sm">
+              <section className="border border-slate-200 rounded-lg divide-y divide-slate-100 text-sm">
                 <div className="flex justify-between px-4 py-2.5">
                   <span className="text-slate-500">Goods</span>
                   <span className="font-semibold">{formatMoney(order.sellingPrice)}</span>
@@ -175,7 +187,7 @@ export default function OrderDrawer({
 
               {/* Route */}
               {order.route && (
-                <section className="flex items-center gap-3 text-sm bg-brand-50/60 border border-brand-100 rounded-xl px-4 py-3">
+                <section className="flex items-center gap-3 text-sm bg-brand-50/60 border border-brand-100 rounded-lg px-4 py-3">
                   <Icon d={ICON.truck} className="w-5 h-5 text-brand-500" />
                   <div>
                     <p className="font-semibold text-slate-800">
@@ -192,31 +204,31 @@ export default function OrderDrawer({
               {/* Proof */}
               {(order.proofPhoto || order.proofSignature) && (
                 <section>
-                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Proof of delivery</p>
+                  <p className="text-xs font-bold text-slate-500 mb-2">Proof of delivery</p>
                   {order.recipientName && <p className="text-sm text-slate-700 mb-2">Received by <b>{order.recipientName}</b></p>}
                   <div className="grid grid-cols-2 gap-2">
                     {order.proofPhoto && (
                       <a href={order.proofPhoto} target="_blank" rel="noreferrer">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={order.proofPhoto} alt="Delivery photo" className="rounded-xl border border-slate-200 aspect-square object-cover w-full" />
+                        <img src={order.proofPhoto} alt="Delivery photo" className="rounded-lg border border-slate-200 aspect-square object-cover w-full" />
                       </a>
                     )}
                     {order.proofSignature && (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={order.proofSignature} alt="Signature" className="rounded-xl border border-slate-200 bg-white aspect-square object-contain w-full p-2" />
+                      <img src={order.proofSignature} alt="Signature" className="rounded-lg border border-slate-200 bg-white aspect-square object-contain w-full p-2" />
                     )}
                   </div>
                 </section>
               )}
 
               {order.failureReason && order.status === "FAILED" && (
-                <section className="bg-red-50 border border-red-100 text-red-700 rounded-xl px-4 py-3 text-sm">
+                <section className="bg-red-50 border border-red-100 text-red-700 rounded-lg px-4 py-3 text-sm">
                   <b>Failed:</b> {order.failureReason}
                 </section>
               )}
 
               {order.rating && (
-                <section className="bg-amber-50/60 border border-amber-100 rounded-xl px-4 py-3">
+                <section className="bg-amber-50/60 border border-amber-100 rounded-lg px-4 py-3">
                   <Stars value={order.rating} />
                   {order.feedback && <p className="text-sm text-slate-700 mt-1">&ldquo;{order.feedback}&rdquo;</p>}
                 </section>
@@ -224,7 +236,7 @@ export default function OrderDrawer({
 
               {/* History */}
               <section>
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">History</p>
+                <p className="text-xs font-bold text-slate-500 mb-3">History</p>
                 <ol className="relative border-l-2 border-slate-100 ml-2 space-y-4">
                   {order.events.length === 0 && <li className="ml-5 text-sm text-slate-400">Created {new Date(order.createdAt).toLocaleString("en-GB")}</li>}
                   {order.events.map((e) => (

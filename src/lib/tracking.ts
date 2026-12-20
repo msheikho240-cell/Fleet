@@ -50,11 +50,11 @@ export const STATUS_LABELS: Record<string, string> = {
 
 export const STATUS_STYLES: Record<string, { bg: string; text: string; dot: string; hex: string }> = {
   PENDING: { bg: "bg-slate-100", text: "text-slate-700", dot: "bg-slate-400", hex: "#94a3b8" },
-  ASSIGNED: { bg: "bg-blue-50", text: "text-blue-700", dot: "bg-blue-500", hex: "#3b82f6" },
-  IN_TRANSIT: { bg: "bg-amber-50", text: "text-amber-700", dot: "bg-amber-500", hex: "#f59e0b" },
-  OUT_FOR_DELIVERY: { bg: "bg-orange-50", text: "text-orange-700", dot: "bg-orange-500", hex: "#f97316" },
-  DELIVERED: { bg: "bg-emerald-50", text: "text-emerald-700", dot: "bg-emerald-500", hex: "#10b981" },
-  FAILED: { bg: "bg-red-50", text: "text-red-700", dot: "bg-red-500", hex: "#ef4444" },
+  ASSIGNED: { bg: "bg-blue-50", text: "text-blue-700", dot: "bg-blue-500", hex: "#2563eb" },
+  IN_TRANSIT: { bg: "bg-sky-50", text: "text-sky-800", dot: "bg-sky-500", hex: "#0284c7" },
+  OUT_FOR_DELIVERY: { bg: "bg-signal-100", text: "text-signal-700", dot: "bg-signal-500", hex: "#f5b400" },
+  DELIVERED: { bg: "bg-brand-50", text: "text-brand-800", dot: "bg-brand-600", hex: "#0b7a5c" },
+  FAILED: { bg: "bg-red-50", text: "text-red-700", dot: "bg-red-500", hex: "#dc2626" },
 };
 
 export function statusStyle(status: string) {

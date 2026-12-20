@@ -122,19 +122,19 @@ export function Modal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-0 sm:p-4 overflow-y-auto animate-fade-in">
-      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={onClose} />
+      <div className="fixed inset-0 bg-ink/50" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
-        className={`relative bg-white w-full sm:rounded-2xl shadow-xl animate-slide-up min-h-screen sm:min-h-0 sm:my-8 ${
+        className={`relative bg-white w-full sm:rounded-xl shadow-xl animate-slide-up min-h-screen sm:min-h-0 sm:my-8 ${
           xl ? "sm:max-w-6xl" : wide ? "sm:max-w-2xl" : "sm:max-w-lg"
         }`}
       >
         <div className="flex items-start justify-between gap-4 p-5 sm:p-6 border-b border-slate-100">
           <div className="flex items-center gap-3">
             {icon && (
-              <div className="w-10 h-10 bg-brand-50 rounded-xl flex items-center justify-center flex-shrink-0">
-                <Icon d={icon} className="w-5 h-5 text-brand-600" />
+              <div className="w-10 h-10 bg-paper border border-slate-200 rounded-lg flex items-center justify-center flex-shrink-0">
+                <Icon d={icon} className="w-5 h-5 text-ink" />
               </div>
             )}
             <div>
@@ -142,7 +142,7 @@ export function Modal({
               {subtitle && <p className="text-sm text-slate-500">{subtitle}</p>}
             </div>
           </div>
-          <button onClick={onClose} className="w-9 h-9 -mr-1 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100" aria-label="Close">
+          <button onClick={onClose} className="w-9 h-9 -mr-1 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100" aria-label="Close">
             <Icon d={ICON.close} />
           </button>
         </div>
@@ -163,22 +163,22 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 }
 
 export const inputCls =
-  "w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent focus:bg-white outline-none transition-all disabled:opacity-60";
+  "w-full px-3.5 py-2.5 bg-white border border-slate-300 rounded-lg text-sm text-ink placeholder:text-slate-400 focus:ring-2 focus:ring-brand-600/30 focus:border-brand-600 outline-none transition-colors disabled:opacity-60";
 
 export const btnPrimary =
-  "inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-brand-600 to-brand-700 text-white rounded-xl text-sm font-semibold hover:from-brand-700 hover:to-brand-800 transition-all shadow-card disabled:opacity-50 disabled:cursor-not-allowed";
+  "inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-700 text-white rounded-lg text-sm font-semibold hover:bg-brand-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
 export const btnSecondary =
-  "inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 transition-all shadow-card disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-slate-300 rounded-lg text-sm font-medium text-ink hover:bg-slate-50 transition-colors disabled:opacity-50";
 export const btnSuccess =
-  "inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-emerald-500 to-emerald-600 text-white rounded-xl text-sm font-semibold hover:from-emerald-600 hover:to-emerald-700 transition-all shadow-card disabled:opacity-50 disabled:cursor-not-allowed";
+  "inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-ink text-white rounded-lg text-sm font-semibold hover:bg-ink-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
 export const btnDanger =
-  "inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-red-200 text-red-600 rounded-xl text-sm font-semibold hover:bg-red-50 transition-all disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-red-200 text-red-600 rounded-lg text-sm font-semibold hover:bg-red-50 transition-all disabled:opacity-50";
 
 export function EmptyState({ icon, title, text, action }: { icon: string; title: string; text?: string; action?: React.ReactNode }) {
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-12 sm:p-16 text-center shadow-card">
-      <div className="w-16 h-16 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
-        <Icon d={icon} className="w-8 h-8 text-slate-300" />
+    <div className="bg-white rounded-xl border border-dashed border-slate-300 p-12 sm:p-16 text-center">
+      <div className="w-14 h-14 bg-paper rounded-full flex items-center justify-center mx-auto mb-4">
+        <Icon d={icon} className="w-7 h-7 text-slate-400" />
       </div>
       <p className="text-slate-600 font-semibold mb-1">{title}</p>
       {text && <p className="text-slate-400 text-sm max-w-sm mx-auto">{text}</p>}
@@ -191,7 +191,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 lg:mb-8">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
+        <h1 className="text-2xl sm:text-[28px] font-extrabold text-ink font-wide leading-tight">{title}</h1>
         {subtitle && <p className="text-slate-500 text-sm mt-0.5">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2.5">{actions}</div>}

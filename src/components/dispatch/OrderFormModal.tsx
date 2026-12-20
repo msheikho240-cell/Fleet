@@ -104,7 +104,7 @@ export default function OrderFormModal({
             </Field>
           </div>
           <Field label="Postcode *">
-            <input value={form.postcode} onChange={set("postcode")} className={`${inputCls} uppercase`} required placeholder="HP18 9QQ" />
+            <input value={form.postcode} onChange={set("postcode")} className={`${inputCls} uppercase placeholder:normal-case`} required placeholder="HP18 9QQ" />
           </Field>
           <Field label="Selling price (£)">
             <input value={form.sellingPrice} onChange={set("sellingPrice")} type="number" step="0.01" min="0" className={inputCls} placeholder="0.00" />
@@ -164,7 +164,7 @@ export default function OrderFormModal({
             {services.length === 0 && <p className="text-xs text-slate-400 mb-2">Fitting, assembly, removal of old item… add any extras the driver must do.</p>}
 
             {services.map((svc, idx) => (
-              <div key={idx} className="flex gap-2 items-start mb-2 bg-violet-50/50 p-3 rounded-xl border border-violet-100">
+              <div key={idx} className="flex gap-2 items-start mb-2 bg-violet-50/50 p-3 rounded-lg border border-violet-100">
                 <div className="flex-1 min-w-0">
                   {svc.custom ? (
                     <input
@@ -217,7 +217,7 @@ export default function OrderFormModal({
           </div>
         )}
 
-        {error && <div className="mt-4 bg-red-50 border border-red-100 text-red-700 p-3 rounded-xl text-sm">{error}</div>}
+        {error && <div className="mt-4 bg-red-50 border border-red-100 text-red-700 p-3 rounded-lg text-sm">{error}</div>}
 
         <div className="flex gap-3 justify-end mt-6">
           <button type="button" onClick={onClose} className={btnSecondary}>

@@ -19,7 +19,7 @@ export function toast(message: string, kind: ToastKind = "success") {
 }
 
 const STYLES: Record<ToastKind, { ring: string; icon: string; path: string }> = {
-  success: { ring: "bg-emerald-500", icon: "text-white", path: "M4.5 12.75l6 6 9-13.5" },
+  success: { ring: "bg-brand-600", icon: "text-white", path: "M4.5 12.75l6 6 9-13.5" },
   error: { ring: "bg-red-500", icon: "text-white", path: "M6 18L18 6M6 6l12 12" },
   info: { ring: "bg-brand-500", icon: "text-white", path: "M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M12 8.25h.008v.008H12V8.25z" },
 };
@@ -43,7 +43,7 @@ export function Toaster() {
       {items.map((t) => {
         const s = STYLES[t.kind];
         return (
-          <div key={t.id} className="pointer-events-auto flex items-center gap-3 bg-slate-900 text-white pl-3 pr-5 py-3 rounded-2xl shadow-xl animate-slide-up sm:min-w-[280px]">
+          <div key={t.id} className="pointer-events-auto flex items-center gap-3 bg-slate-900 text-white pl-3 pr-5 py-3 rounded-xl shadow-xl animate-slide-up sm:min-w-[280px]">
             <span className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 ${s.ring}`}>
               <svg className={`w-4 h-4 ${s.icon}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d={s.path} />

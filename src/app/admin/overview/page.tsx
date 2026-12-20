@@ -49,12 +49,22 @@ interface Stats {
 
 const RANGES = [7, 30, 90];
 
+/** Faint road lines behind the "today" panel — the product's visual signature. */
+function RouteMotif() {
+  return (
+    <svg className="absolute inset-0 w-full h-full opacity-[0.12] pointer-events-none" preserveAspectRatio="none" viewBox="0 0 800 120" aria-hidden="true">
+      <path d="M0 90 C 120 90, 160 30, 300 40 S 520 100, 640 60 S 760 20, 800 30" fill="none" stroke="#ffc629" strokeWidth="2" strokeDasharray="2 10" strokeLinecap="round" />
+      <path d="M0 110 C 200 100, 260 70, 420 80 S 700 110, 800 90" fill="none" stroke="#fff" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 function Tile({ label, value, sub, icon, tone }: { label: string; value: string; sub?: React.ReactNode; icon: string; tone: string }) {
   return (
-    <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-card">
+    <div className="bg-white rounded-xl p-5 border border-slate-100 shadow-card">
       <div className="flex items-center justify-between mb-3">
         <p className="text-sm font-medium text-slate-500">{label}</p>
-        <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${tone}`}>
+        <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${tone}`}>
           <Icon d={icon} className="w-5 h-5" strokeWidth={2} />
         </div>
       </div>
@@ -111,7 +121,7 @@ export default function OverviewPage() {
         title="Overview"
         subtitle={new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
         actions={
-          <div className="flex bg-white border border-slate-200 rounded-xl p-1 shadow-card">
+          <div className="flex bg-white border border-slate-200 rounded-lg p-1 shadow-card">
             {RANGES.map((r) => (
               <button
                 key={r}
@@ -126,8 +136,8 @@ export default function OverviewPage() {
       />
 
       {/* Today strip */}
-      <div className="bg-gradient-to-r from-brand-600 via-brand-700 to-brand-900 rounded-2xl p-5 sm:p-6 mb-6 text-white shadow-card relative overflow-hidden">
-        <div className="absolute inset-0 opacity-[0.06]" style={{ backgroundImage: "radial-gradient(circle at 85% 20%, #fff 0, transparent 40%)" }} />
+      <div className="bg-ink rounded-xl p-5 sm:p-6 mb-6 text-white relative overflow-hidden">
+        <RouteMotif />
         <div className="relative grid grid-cols-2 sm:grid-cols-5 gap-4">
           {[
             { label: "Stops today", value: t.stops },
@@ -137,15 +147,15 @@ export default function OverviewPage() {
             { label: "Waiting to plan", value: t.pending },
           ].map((s) => (
             <div key={s.label}>
-              <p className="text-3xl font-bold tabular-nums">{s.value}</p>
-              <p className="text-sm text-brand-100">{s.label}</p>
+              <p className={`text-3xl sm:text-4xl font-extrabold tabular font-wide ${s.label === "On the road" ? "text-signal-400" : ""}`}>{s.value}</p>
+              <p className="text-sm text-slate-300">{s.label}</p>
             </div>
           ))}
         </div>
       </div>
 
       {empty && (
-        <div className="bg-white border border-dashed border-brand-200 rounded-2xl p-6 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="bg-white border border-dashed border-brand-200 rounded-xl p-6 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <p className="font-semibold text-slate-900">Welcome! Let&apos;s get your first deliveries out.</p>
             <p className="text-sm text-slate-500">Add a driver, create or import orders, then plan a route — charts fill in as you deliver.</p>
@@ -158,7 +168,7 @@ export default function OverviewPage() {
 
       {/* KPI tiles */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-        <Tile label={`Delivered · ${days}d`} value={p.delivered.toLocaleString("en-GB")} sub={`${p.failed} failed`} icon={ICON.check} tone="bg-emerald-50 text-emerald-600" />
+        <Tile label={`Delivered · ${days}d`} value={p.delivered.toLocaleString("en-GB")} sub={`${p.failed} failed`} icon={ICON.check} tone="bg-brand-50 text-brand-700" />
         <Tile
           label="Success rate"
           value={p.successRate == null ? "—" : `${(p.successRate * 100).toFixed(1)}%`}
@@ -183,12 +193,12 @@ export default function OverviewPage() {
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6 mb-6">
-        <section className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-card">
+        <section className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-card">
           <h2 className="font-bold text-slate-900 mb-4">Deliveries per day</h2>
           <DailyBars data={stats.series} />
         </section>
 
-        <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-card">
+        <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-card">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-bold text-slate-900">Today&apos;s routes</h2>
             <Link href="/admin/live" className="text-xs font-semibold text-brand-600 hover:underline">
@@ -219,13 +229,13 @@ export default function OverviewPage() {
                         <p className="font-bold text-slate-900 tabular-nums">
                           {done}/{r.total}
                         </p>
-                        <p className={`text-[11px] font-medium ${r.completedAt ? "text-emerald-600" : live ? "text-emerald-600" : "text-slate-400"}`}>
+                        <p className={`text-[11px] font-medium ${r.completedAt ? "text-brand-700" : live ? "text-brand-700" : "text-slate-400"}`}>
                           {r.completedAt ? "Finished" : live ? "● Live" : r.startedAt ? `seen ${timeAgo(r.driverLastSeen)}` : "Not started"}
                         </p>
                       </div>
                     </div>
                     <div className="h-2 bg-slate-100 rounded-full overflow-hidden flex gap-[2px]">
-                      <div className="h-full bg-emerald-500 rounded-l-full" style={{ width: `${(r.delivered / Math.max(1, r.total)) * 100}%` }} />
+                      <div className="h-full bg-brand-600 rounded-l-full" style={{ width: `${(r.delivered / Math.max(1, r.total)) * 100}%` }} />
                       {r.failed > 0 && <div className="h-full bg-red-500" style={{ width: `${(r.failed / Math.max(1, r.total)) * 100}%` }} />}
                     </div>
                     <span className="sr-only">{pct}% complete</span>
@@ -237,7 +247,7 @@ export default function OverviewPage() {
         </section>
       </div>
 
-      <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-card mb-6">
+      <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-card mb-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-bold text-slate-900">Revenue per day</h2>
           <p className="text-sm text-slate-500">
@@ -248,7 +258,7 @@ export default function OverviewPage() {
       </section>
 
       <div className="grid lg:grid-cols-3 gap-6">
-        <section className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-card overflow-hidden">
+        <section className="lg:col-span-2 bg-white rounded-xl border border-slate-200 shadow-card overflow-hidden">
           <h2 className="font-bold text-slate-900 p-5 sm:p-6 pb-3">Driver leaderboard</h2>
           {stats.drivers.length === 0 ? (
             <p className="text-sm text-slate-400 px-6 pb-8">No drivers yet.</p>
@@ -256,7 +266,7 @@ export default function OverviewPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-sm min-w-[520px]">
                 <thead>
-                  <tr className="text-xs text-slate-500 uppercase tracking-wider border-y border-slate-100 bg-slate-50/60">
+                  <tr className="text-xs text-slate-500 border-y border-slate-100 bg-slate-50/60">
                     <th className="text-left font-semibold px-5 py-2.5">Driver</th>
                     <th className="text-left font-semibold px-3 py-2.5 w-1/3">Delivered</th>
                     <th className="text-right font-semibold px-3 py-2.5">Success</th>
@@ -298,7 +308,7 @@ export default function OverviewPage() {
         </section>
 
         <div className="space-y-6">
-          <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-card">
+          <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-card">
             <h2 className="font-bold text-slate-900 mb-4">Services sold</h2>
             {stats.services.length === 0 ? (
               <p className="text-sm text-slate-400">No services on delivered orders yet.</p>
@@ -312,14 +322,14 @@ export default function OverviewPage() {
           </section>
 
           {stats.failureReasons.length > 0 && (
-            <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-card">
+            <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-card">
               <h2 className="font-bold text-slate-900 mb-4">Why deliveries failed</h2>
               <RankedBars value="Failure reasons" rows={stats.failureReasons.map((r) => ({ key: r.reason, label: r.reason, n: r.count }))} format={(n) => String(n)} />
             </section>
           )}
 
           {stats.recentFeedback.length > 0 && (
-            <section className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-card">
+            <section className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-card">
               <h2 className="font-bold text-slate-900 mb-4">Latest reviews</h2>
               <ul className="space-y-4">
                 {stats.recentFeedback.map((f) => (

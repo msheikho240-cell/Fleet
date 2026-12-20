@@ -53,7 +53,7 @@ export function useLocationSharing(enabled: boolean) {
 
 export function LocationChip({ state }: { state: ShareState }) {
   const map: Record<ShareState, { text: string; cls: string }> = {
-    on: { text: "Sharing location", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+    on: { text: "Sharing location", cls: "bg-brand-50 text-brand-800 border-brand-200" },
     starting: { text: "Finding GPS…", cls: "bg-slate-50 text-slate-600 border-slate-200" },
     denied: { text: "Location blocked — allow it in browser settings", cls: "bg-amber-50 text-amber-800 border-amber-200" },
     unavailable: { text: "GPS unavailable", cls: "bg-slate-50 text-slate-500 border-slate-200" },
@@ -62,7 +62,7 @@ export function LocationChip({ state }: { state: ShareState }) {
   const s = map[state];
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${s.cls}`}>
-      <span className={`w-2 h-2 rounded-full ${state === "on" ? "bg-emerald-500 animate-pulse" : "bg-current opacity-40"}`} />
+      <span className={`w-2 h-2 rounded-full ${state === "on" ? "bg-brand-600 animate-pulse" : "bg-current opacity-40"}`} />
       {s.text}
     </span>
   );

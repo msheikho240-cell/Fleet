@@ -4,40 +4,86 @@
 
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-paper text-ink antialiased;
+    font-feature-settings: "ss01", "cv11";
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.01em;
+  }
+  :focus-visible {
+    outline: 2px solid #0b7a5c;
+    outline-offset: 2px;
   }
 }
 
-/* ---------- Map pins (used by components/map/LiveMap) ---------- */
+@layer utilities {
+  /* Archivo is a variable-width family: wide for headlines, narrow for dense data */
+  .font-wide {
+    font-stretch: 118%;
+  }
+  .font-narrow {
+    font-stretch: 88%;
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ---------- Map (components/map/LiveMap) ---------- */
 .fd-marker {
   background: transparent;
   border: none;
+}
+/* Quieter basemap so routes and pins read first */
+.leaflet-tile-pane {
+  filter: saturate(0.45) contrast(0.96) brightness(1.04);
+}
+.leaflet-container {
+  font-family: "Archivo Variable", Archivo, system-ui, sans-serif;
+  background: #e6ebe8;
 }
 .fd-pin {
   width: 100%;
   height: 100%;
   border-radius: 9999px;
-  border: 3px solid #fff;
-  box-shadow: 0 4px 12px rgb(15 23 42 / 0.25);
+  background: var(--pin, #0b7a5c);
+  border: 2.5px solid #fff;
+  box-shadow: 0 0 0 1px rgb(14 27 42 / 0.25), 0 4px 10px rgb(14 27 42 / 0.25);
   color: #fff;
-  font: 700 12px/1 Inter, system-ui, sans-serif;
+  font: 700 12px/1 "Archivo Variable", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.15s ease;
-}
-.fd-pin:hover {
-  transform: scale(1.12);
 }
 .fd-depot {
-  background: #0f172a;
-  border-radius: 10px;
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  background: #0e1b2a;
+  border: 2.5px solid #fff;
+  box-shadow: 0 0 0 1px rgb(14 27 42 / 0.3), 0 4px 10px rgb(14 27 42 / 0.3);
+  color: #ffc629;
+  font: 800 13px/1 "Archivo Variable", system-ui, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.fd-home {
-  border-radius: 9999px 9999px 9999px 2px;
+.fd-drop {
+  width: 100%;
+  height: 100%;
+  background: var(--pin, #0b7a5c);
+  border: 2.5px solid #fff;
+  border-radius: 50% 50% 50% 0;
   transform: rotate(-45deg);
+  box-shadow: 0 4px 12px rgb(14 27 42 / 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.fd-home svg {
+.fd-drop svg {
   transform: rotate(45deg);
 }
 .fd-van {
@@ -47,11 +93,12 @@
 }
 .fd-van-body {
   position: absolute;
-  inset: 6px;
+  inset: 7px;
   border-radius: 9999px;
-  background: linear-gradient(135deg, #10b981, #059669);
-  border: 3px solid #fff;
-  box-shadow: 0 6px 16px rgb(5 150 105 / 0.45);
+  background: #0e1b2a;
+  color: #ffc629;
+  border: 2.5px solid #ffc629;
+  box-shadow: 0 6px 16px rgb(14 27 42 / 0.45);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -60,8 +107,8 @@
   position: absolute;
   inset: 0;
   border-radius: 9999px;
-  background: rgb(16 185 129 / 0.35);
-  animation: fd-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+  background: rgb(245 180 0 / 0.35);
+  animation: fd-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 @keyframes fd-ping {
   0% {
@@ -69,20 +116,25 @@
     opacity: 0.9;
   }
   100% {
-    transform: scale(1.6);
+    transform: scale(1.5);
     opacity: 0;
   }
 }
-.leaflet-container {
-  font-family: Inter, system-ui, sans-serif;
-  background: #e2e8f0;
+@media (prefers-reduced-motion: reduce) {
+  .fd-van-ring {
+    animation: none;
+  }
 }
 .leaflet-tooltip {
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
+  border-radius: 8px;
+  border: 1px solid #d9dfdc;
+  box-shadow: 0 8px 24px rgb(14 27 42 / 0.14);
   padding: 6px 10px;
   font-size: 12px;
+  color: #0e1b2a;
+}
+.leaflet-bar a {
+  color: #0e1b2a !important;
 }
 
 /* ---------- Phones: respect the notch / home bar ---------- */

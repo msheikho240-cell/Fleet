@@ -60,7 +60,7 @@ export default function SettingsPage() {
     <div className="p-4 sm:p-6 lg:p-8 animate-fade-in max-w-5xl">
       <PageHeader title="Settings" subtitle={data.company.name} />
 
-      <div className="flex gap-1 bg-white border border-slate-200 rounded-xl p-1 shadow-card mb-6 w-fit">
+      <div className="flex gap-1 bg-white border border-slate-200 rounded-lg p-1 shadow-card mb-6 w-fit">
         {(
           [
             ["company", "Company", ICON.building],
@@ -125,7 +125,7 @@ function CompanyTab({ data, onSaved }: { data: CompanyData; onSaved: () => void 
   };
 
   return (
-    <form onSubmit={save} className="bg-white rounded-2xl border border-slate-200 shadow-card p-5 sm:p-6 grid sm:grid-cols-2 gap-4">
+    <form onSubmit={save} className="bg-white rounded-xl border border-slate-200 shadow-card p-5 sm:p-6 grid sm:grid-cols-2 gap-4">
       <div className="sm:col-span-2">
         <Field label="Company name" hint="Shown to your customers on the tracking page">
           <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} required />
@@ -138,10 +138,10 @@ function CompanyTab({ data, onSaved }: { data: CompanyData; onSaved: () => void 
         <input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputCls} />
       </Field>
       <Field label="Depot postcode" hint="Where vans start — used for route optimisation">
-        <input value={form.depotPostcode} onChange={(e) => setForm({ ...form, depotPostcode: e.target.value })} className={`${inputCls} uppercase`} placeholder="HP18 9QQ" />
+        <input value={form.depotPostcode} onChange={(e) => setForm({ ...form, depotPostcode: e.target.value })} className={`${inputCls} uppercase placeholder:normal-case`} placeholder="HP18 9QQ" />
       </Field>
       <Field label="Tracking number prefixes" hint="2–5 letters, comma separated. The first is the default (e.g. DXP, FH)">
-        <input value={form.trackingPrefixes} onChange={(e) => setForm({ ...form, trackingPrefixes: e.target.value })} className={`${inputCls} uppercase`} />
+        <input value={form.trackingPrefixes} onChange={(e) => setForm({ ...form, trackingPrefixes: e.target.value })} className={`${inputCls} uppercase placeholder:normal-case`} />
       </Field>
       <Field label="Brand colour" hint="Used on your customers' tracking page">
         <div className="flex gap-3 items-center">
@@ -150,8 +150,9 @@ function CompanyTab({ data, onSaved }: { data: CompanyData; onSaved: () => void 
         </div>
       </Field>
       <div className="flex items-end">
-        <div className="w-full rounded-xl p-4 text-white text-sm font-semibold" style={{ background: `linear-gradient(135deg, ${form.brandColor}, #0f172a)` }}>
-          Preview · {form.name} tracking header
+        <div className="w-full rounded-lg bg-ink text-white text-sm font-semibold overflow-hidden">
+          <div className="h-1.5" style={{ background: form.brandColor }} />
+          <p className="p-4">Your customers&apos; tracking page header</p>
         </div>
       </div>
       <div className="sm:col-span-2 flex justify-end pt-2">
@@ -210,9 +211,9 @@ function BillingTab({ data }: { data: CompanyData }) {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-card p-5 sm:p-6 grid md:grid-cols-2 gap-6">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-card p-5 sm:p-6 grid md:grid-cols-2 gap-6">
         <div>
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Current plan</p>
+          <p className="text-xs font-bold text-slate-500">Current plan</p>
           <p className="text-2xl font-bold text-slate-900 mt-1">{data.plan.name}</p>
           <p className="text-sm text-slate-500">
             {c.status === "TRIALING" && c.trialEndsAt
@@ -236,7 +237,7 @@ function BillingTab({ data }: { data: CompanyData }) {
       </div>
 
       {!data.billingEnabled && (
-        <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl px-5 py-4 text-sm">
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-5 py-4 text-sm">
           Online card payments aren&apos;t switched on yet. To change plan, contact us and we&apos;ll update your account.
         </div>
       )}
@@ -246,7 +247,7 @@ function BillingTab({ data }: { data: CompanyData }) {
           const current = c.plan === p.id && c.status === "ACTIVE";
           const popular = p.id === "PRO";
           return (
-            <div key={p.id} className={`relative bg-white rounded-2xl border p-6 shadow-card flex flex-col ${popular ? "border-brand-300 ring-2 ring-brand-100" : "border-slate-200"}`}>
+            <div key={p.id} className={`relative bg-white rounded-xl border p-6 shadow-card flex flex-col ${popular ? "border-brand-300 ring-2 ring-brand-100" : "border-slate-200"}`}>
               {popular && <span className="absolute -top-3 left-6 bg-brand-600 text-white text-[11px] font-bold px-2.5 py-1 rounded-full">Most popular</span>}
               <p className="font-bold text-slate-900">{p.name}</p>
               <p className="text-xs text-slate-500">{p.tagline}</p>
@@ -257,7 +258,7 @@ function BillingTab({ data }: { data: CompanyData }) {
               <ul className="mt-4 space-y-2 text-sm text-slate-600 flex-1">
                 {p.features.map((f) => (
                   <li key={f} className="flex gap-2">
-                    <Icon d={ICON.check} className="w-4 h-4 text-emerald-500 flex-shrink-0 mt-0.5" strokeWidth={2.5} />
+                    <Icon d={ICON.check} className="w-4 h-4 text-brand-600 flex-shrink-0 mt-0.5" strokeWidth={2.5} />
                     {f}
                   </li>
                 ))}
@@ -290,7 +291,7 @@ interface Key {
 function Code({ children }: { children: string }) {
   return (
     <div className="relative group">
-      <pre className="bg-slate-900 text-slate-100 rounded-xl p-4 text-xs overflow-x-auto leading-relaxed">
+      <pre className="bg-slate-900 text-slate-100 rounded-lg p-4 text-xs overflow-x-auto leading-relaxed">
         <code>{children}</code>
       </pre>
       <button
@@ -357,14 +358,14 @@ function ApiTab({ data }: { data: CompanyData }) {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-card p-5 sm:p-6">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-card p-5 sm:p-6">
         <h2 className="font-bold text-slate-900">API keys</h2>
         <p className="text-sm text-slate-500 mb-4">
           Let your website, Shopify/WooCommerce store or warehouse system send orders straight into Dispatch — no copying and pasting.
         </p>
 
         {!allowed ? (
-          <div className="bg-brand-50 border border-brand-100 rounded-xl p-4 text-sm text-brand-900">
+          <div className="bg-brand-50 border border-brand-100 rounded-lg p-4 text-sm text-brand-900">
             API access is included in the <b>Pro</b> and <b>Business</b> plans.{" "}
             <a href="?tab=billing" className="font-semibold underline">
               See plans
@@ -373,10 +374,10 @@ function ApiTab({ data }: { data: CompanyData }) {
         ) : (
           <>
             {secret && (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mb-4">
-                <p className="text-sm font-semibold text-emerald-900 mb-2">Your new key — copy it now, it won&apos;t be shown again:</p>
+              <div className="bg-brand-50 border border-brand-200 rounded-lg p-4 mb-4">
+                <p className="text-sm font-semibold text-brand-900 mb-2">Your new key — copy it now, it won&apos;t be shown again:</p>
                 <div className="flex gap-2">
-                  <code className="flex-1 bg-white border border-emerald-200 rounded-lg px-3 py-2 text-xs font-mono break-all">{secret}</code>
+                  <code className="flex-1 bg-white border border-brand-200 rounded-lg px-3 py-2 text-xs font-mono break-all">{secret}</code>
                   <button
                     onClick={() => {
                       navigator.clipboard?.writeText(secret);
@@ -396,7 +397,7 @@ function ApiTab({ data }: { data: CompanyData }) {
               </button>
             </form>
             {keys && keys.length > 0 && (
-              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+              <ul className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
                 {keys.map((k) => (
                   <li key={k.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                     <div className="min-w-0">
@@ -416,7 +417,7 @@ function ApiTab({ data }: { data: CompanyData }) {
         )}
       </div>
 
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-card p-5 sm:p-6 space-y-5">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-card p-5 sm:p-6 space-y-5">
         <div>
           <h2 className="font-bold text-slate-900">Quick start</h2>
           <p className="text-sm text-slate-500">

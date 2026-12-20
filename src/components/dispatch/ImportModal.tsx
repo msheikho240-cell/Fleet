@@ -58,7 +58,7 @@ export default function ImportModal({ onClose, onDone }: { onClose: () => void; 
 
   return (
     <Modal title="Import Orders" subtitle="Upload a CSV from your shop or spreadsheet" icon={ICON.upload} onClose={onClose} wide>
-      <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-slate-200 hover:border-brand-300 hover:bg-brand-50/30 rounded-2xl p-6 cursor-pointer transition-colors mb-4">
+      <label className="flex flex-col items-center justify-center gap-2 border-2 border-dashed border-slate-200 hover:border-brand-300 hover:bg-brand-50/30 rounded-xl p-6 cursor-pointer transition-colors mb-4">
         <Icon d={ICON.upload} className="w-8 h-8 text-brand-400" />
         <span className="text-sm font-semibold text-slate-700">{fileName || "Choose a .csv file"}</span>
         <span className="text-xs text-slate-400">or paste the rows below</span>
@@ -72,7 +72,7 @@ export default function ImportModal({ onClose, onDone }: { onClose: () => void; 
           setResult(null);
         }}
         rows={6}
-        className="w-full border border-slate-200 rounded-xl p-4 font-mono text-xs mb-3 focus:ring-2 focus:ring-brand-500 focus:border-transparent outline-none resize-y bg-slate-50"
+        className="w-full border border-slate-200 rounded-lg p-4 font-mono text-xs mb-3 focus:ring-2 focus:ring-brand-500 focus:border-transparent outline-none resize-y bg-slate-50"
         placeholder={SAMPLE}
       />
 
@@ -87,13 +87,13 @@ export default function ImportModal({ onClose, onDone }: { onClose: () => void; 
       </div>
 
       {rows.length > 0 && !result && (
-        <div className="bg-brand-50 border border-brand-100 text-brand-800 rounded-xl px-4 py-3 text-sm mb-4">
+        <div className="bg-brand-50 border border-brand-100 text-brand-800 rounded-lg px-4 py-3 text-sm mb-4">
           Ready to import <b>{rows.length}</b> order{rows.length === 1 ? "" : "s"} — first: {rows[0].customerName || rows[0].name || "?"}, {rows[0].postcode || "?"}
         </div>
       )}
 
       {result && (
-        <div className="bg-emerald-50 border border-emerald-100 text-emerald-800 p-4 rounded-xl mb-4 text-sm">
+        <div className="bg-brand-50 border border-brand-100 text-brand-800 p-4 rounded-lg mb-4 text-sm">
           <p className="font-semibold">
             Imported {result.imported} · Failed {result.failed} · Located on map {result.located}
           </p>
@@ -108,7 +108,7 @@ export default function ImportModal({ onClose, onDone }: { onClose: () => void; 
           )}
         </div>
       )}
-      {error && <div className="bg-red-50 border border-red-100 text-red-700 p-3 rounded-xl mb-4 text-sm">{error}</div>}
+      {error && <div className="bg-red-50 border border-red-100 text-red-700 p-3 rounded-lg mb-4 text-sm">{error}</div>}
 
       <div className="flex gap-3 justify-end">
         <button onClick={onClose} className={btnSecondary}>

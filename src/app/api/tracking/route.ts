@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { getCompanyDepot } from "@/lib/company";
 import { dayRange, isLive } from "@/lib/dates";
-import { routeStats, serviceMinutes, type GeoStop, type LatLng } from "@/lib/route-math";
+import { BASE_STOP_MINUTES, routeStats, serviceMinutes, type GeoStop, type LatLng } from "@/lib/route-math";
+import { roadRoute } from "@/lib/roads";
 
 const ACTIVE = ["ASSIGNED", "IN_TRANSIT", "OUT_FOR_DELIVERY"];
 
@@ -77,6 +78,7 @@ export async function GET(req: NextRequest) {
   let stopsBefore: number | null = null;
   let eta: { from: string; to: string } | null = null;
   let van: { lat: number; lng: number; updatedAt: string } | null = null;
+  let path: [number, number][] | null = null;
   let scheduledFor: string | null = null;
 
   const route = order.route;
@@ -111,7 +113,7 @@ export async function GET(req: NextRequest) {
         from = lastDone ? { lat: lastDone.latitude!, lng: lastDone.longitude! } : order.companyId ? (await getCompanyDepot(order.companyId)).depot : null;
       }
       if (from) {
-        const path: (GeoStop | null)[] = [
+        const stopsPath: (GeoStop | null)[] = [
           ...ahead.map((o) =>
             o.latitude != null && o.longitude != null
               ? { id: o.id, lat: o.latitude, lng: o.longitude, extraMinutes: serviceMinutes(o.services) }
@@ -119,12 +121,20 @@ export async function GET(req: NextRequest) {
           ),
           { id: order.id, lat: order.latitude, lng: order.longitude },
         ];
-        const stats = routeStats(from, path);
+        const stats = routeStats(from, stopsPath);
         const mine = stats.legs.find((l) => l.id === order.id);
         if (mine) {
+          // Prefer real road times; add time on site at every stop before this one
+          let arrive = mine.arriveAfterMinutes;
+          const located = stopsPath.filter((p): p is GeoStop => !!p);
+          const road = await roadRoute([from, ...located]);
+          if (road && road.legs.length === located.length) {
+            const onSite = located.slice(0, -1).reduce((sum, p) => sum + BASE_STOP_MINUTES + (p.extraMinutes || 0), 0);
+            arrive = road.legs.reduce((sum, l) => sum + l.minutes, 0) + onSite;
+          }
           // Unlocated stops ahead still cost time; widen the window the further away we are
           const unlocated = ahead.length - (stats.located - 1);
-          const minutes = mine.arriveAfterMinutes + unlocated * 20;
+          const minutes = arrive + unlocated * 20;
           const spread = 15 + Math.min(45, stopsBefore * 7);
           const now = Date.now();
           const fromT = roundTo15(now + (minutes - spread / 2) * 60000, "down");
@@ -133,6 +143,11 @@ export async function GET(req: NextRequest) {
         }
       }
     }
+  }
+
+  if (van && order.latitude != null && order.longitude != null) {
+    const direct = await roadRoute([van, { lat: order.latitude, lng: order.longitude }]);
+    path = direct?.path || null;
   }
 
   const { route: _route, driver, id: _id, companyId: _companyId, ...rest } = order;
@@ -145,7 +160,7 @@ export async function GET(req: NextRequest) {
       ...rest,
       driver: driver ? { name: driver.name.split(" ")[0] } : null,
     },
-    live: { stopsBefore, eta, van, scheduledFor },
+    live: { stopsBefore, eta, van, scheduledFor, path },
   });
 }
 

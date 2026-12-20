@@ -35,7 +35,7 @@ model Company {
   slug             String  @unique
   email            String?
   phone            String?
-  brandColor       String  @default("#4f46e5")
+  brandColor       String  @default("#0b7a5c")
   /// Comma separated, first one is the default, e.g. "DXP,FH"
   trackingPrefixes String  @default("DXP")
   depotPostcode    String?

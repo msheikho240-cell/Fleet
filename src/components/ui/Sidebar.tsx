@@ -26,16 +26,25 @@ const ICONS: Record<string, string> = {
   Vehicles: "M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0H21M3.375 14.25h3.75L8.25 9.75h7.5l1.125 4.5h3.75M3.375 14.25V7.125c0-.621.504-1.125 1.125-1.125h4.5m0 0V3.375c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V6h3.375c.621 0 1.125.504 1.125 1.125v3.75",
 };
 
+export function LogoMark({ className = "w-10 h-10" }: { className?: string }) {
+  // Road-sign style mark: a route with a stop, on number-plate yellow
+  return (
+    <div className={`${className} bg-signal-400 rounded-lg flex items-center justify-center flex-shrink-0`}>
+      <svg className="w-[60%] h-[60%] text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 19c4 0 4-6 8-6s4-6 8-6" />
+        <circle cx="4" cy="19" r="1.6" fill="currentColor" />
+        <circle cx="20" cy="7" r="2.4" fill="currentColor" stroke="none" />
+      </svg>
+    </div>
+  );
+}
+
 function Logo({ role }: { role: string }) {
   return (
     <div className="flex items-center gap-3">
-      <div className="w-10 h-10 bg-gradient-to-br from-brand-500 to-brand-700 rounded-xl flex items-center justify-center shadow-glow">
-        <svg className="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-        </svg>
-      </div>
+      <LogoMark />
       <div>
-        <p className="text-white font-bold text-lg leading-tight">{APP}</p>
+        <p className="text-white font-extrabold text-lg leading-tight font-wide">{APP}</p>
         <p className="text-slate-500 text-xs font-medium truncate max-w-[160px]">{role}</p>
       </div>
     </div>
@@ -61,15 +70,16 @@ function NavLinks({ items, pathname, onNavigate }: { items: NavItem[]; pathname:
             key={item.href}
             href={item.href}
             onClick={onNavigate}
-            className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all duration-200 group ${
-              active ? "bg-brand-600/20 text-brand-300 shadow-sm" : "text-slate-400 hover:text-white hover:bg-sidebar-hover"
+            aria-current={active ? "page" : undefined}
+            className={`relative flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors group ${
+              active ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-white hover:bg-white/[0.05]"
             }`}
           >
-            <svg className={`w-5 h-5 flex-shrink-0 transition-colors ${active ? "text-brand-400" : "text-slate-500 group-hover:text-white"}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+            {active && <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-signal-400" />}
+            <svg className={`w-5 h-5 flex-shrink-0 transition-colors ${active ? "text-signal-400" : "text-slate-500 group-hover:text-slate-300"}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}>
               <path strokeLinecap="round" strokeLinejoin="round" d={iconPath} />
             </svg>
             {item.label}
-            {active && <div className="ml-auto w-1.5 h-1.5 rounded-full bg-brand-400" />}
           </Link>
         );
       })}
@@ -82,7 +92,7 @@ function Account({ name }: { name: string | null }) {
     <div className="p-4 border-t border-white/5">
       {name && (
         <div className="flex items-center gap-3 px-3 pb-3">
-          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-brand-400 to-brand-600 flex items-center justify-center text-white text-sm font-bold">
+          <div className="w-9 h-9 rounded-full bg-ink-700 border border-white/10 flex items-center justify-center text-white text-sm font-bold">
             {name.charAt(0).toUpperCase()}
           </div>
           <p className="text-sm text-slate-300 font-medium truncate">{name}</p>
@@ -90,7 +100,7 @@ function Account({ name }: { name: string | null }) {
       )}
       <button
         onClick={signOut}
-        className="flex items-center gap-3 w-full px-4 py-3 rounded-xl text-sm font-medium text-slate-500 hover:text-red-400 hover:bg-sidebar-hover transition-all"
+        className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-sm font-medium text-slate-500 hover:text-red-400 hover:bg-sidebar-hover transition-all"
       >
         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
@@ -130,14 +140,10 @@ export default function Sidebar({ items, role }: { items: NavItem[]; role: strin
       {/* Phone / tablet top bar */}
       <header className="lg:hidden sticky top-0 z-40 bg-sidebar text-white flex items-center justify-between px-4 h-14 no-print">
         <Link href={items[0]?.href || "/"} className="flex items-center gap-2.5">
-          <div className="w-8 h-8 bg-gradient-to-br from-brand-500 to-brand-700 rounded-lg flex items-center justify-center">
-            <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
-            </svg>
-          </div>
-          <span className="font-bold">{APP}</span>
+          <LogoMark className="w-8 h-8" />
+          <span className="font-extrabold font-wide">{APP}</span>
         </Link>
-        <button onClick={() => setOpen(true)} className="w-10 h-10 -mr-2 flex items-center justify-center rounded-xl hover:bg-white/10" aria-label="Open menu">
+        <button onClick={() => setOpen(true)} className="w-10 h-10 -mr-2 flex items-center justify-center rounded-lg hover:bg-white/10" aria-label="Open menu">
           <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
           </svg>

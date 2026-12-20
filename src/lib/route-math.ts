@@ -58,56 +58,65 @@ function toRad(d: number) {
 /**
  * Order stops for the shortest drive starting at the depot.
  * Nearest-neighbour to get a decent first answer, then 2-opt to remove crossings.
- * Returns stop ids in visiting order. Works instantly for a day's worth of stops.
+ * `matrix` (optional) holds real driving minutes: row/column 0 is the depot, i+1 is stops[i].
+ * Without it, straight-line distance is used. Returns stop ids in visiting order.
  */
-export function optimiseStops(depot: LatLng, stops: GeoStop[], returnToDepot = false): string[] {
+export function optimiseStops(depot: LatLng, stops: GeoStop[], returnToDepot = false, matrix?: number[][] | null): string[] {
   if (stops.length <= 1) return stops.map((s) => s.id);
 
-  // Nearest neighbour
-  const remaining = [...stops];
-  const tour: GeoStop[] = [];
-  let current: LatLng = depot;
-  while (remaining.length) {
-    let best = 0;
+  const n = stops.length + 1; // 0 = depot
+  const pts: LatLng[] = [depot, ...stops];
+  const useMatrix = !!matrix && matrix.length === n && matrix.every((r) => r.length === n);
+  const cost = (a: number, b: number): number => (useMatrix ? matrix![a][b] : haversineKm(pts[a], pts[b]));
+
+  // Nearest neighbour from the depot
+  const left = new Set<number>(stops.map((_, i) => i + 1));
+  const tour: number[] = [0];
+  let current = 0;
+  while (left.size) {
+    let best = -1;
     let bestD = Infinity;
-    for (let i = 0; i < remaining.length; i++) {
-      const d = haversineKm(current, remaining[i]);
+    for (const j of Array.from(left)) {
+      const d = cost(current, j);
       if (d < bestD) {
         bestD = d;
-        best = i;
+        best = j;
       }
     }
-    current = remaining[best];
-    tour.push(remaining.splice(best, 1)[0]);
+    if (best === -1) best = left.values().next().value as number;
+    tour.push(best);
+    left.delete(best);
+    current = best;
   }
+  if (returnToDepot) tour.push(0);
 
-  // 2-opt on the path depot -> tour[0..n-1] (-> depot)
-  const pts: LatLng[] = [depot, ...tour];
-  if (returnToDepot) pts.push(depot);
-  const last = returnToDepot ? pts.length - 2 : pts.length - 1;
+  // 2-opt (segment reversal). With a driving-time matrix A→B and B→A can differ, so compare whole path cost.
+  const pathCost = (t: number[]) => {
+    let c = 0;
+    for (let i = 1; i < t.length; i++) c += cost(t[i - 1], t[i]);
+    return c;
+  };
+  const last = returnToDepot ? tour.length - 2 : tour.length - 1;
+  let bestCost = pathCost(tour);
   let improved = true;
   let guard = 0;
-  while (improved && guard++ < 200) {
+  while (improved && guard++ < 100) {
     improved = false;
     for (let i = 1; i < last; i++) {
       for (let k = i + 1; k <= last; k++) {
-        const a = pts[i - 1];
-        const b = pts[i];
-        const c = pts[k];
-        const d = k + 1 < pts.length ? pts[k + 1] : null;
-        const before = haversineKm(a, b) + (d ? haversineKm(c, d) : 0);
-        const after = haversineKm(a, c) + (d ? haversineKm(b, d) : 0);
-        if (after + 1e-9 < before) {
-          const reversed = pts.slice(i, k + 1).reverse();
-          pts.splice(i, reversed.length, ...reversed);
+        const candidate = [...tour.slice(0, i), ...tour.slice(i, k + 1).reverse(), ...tour.slice(k + 1)];
+        const c = pathCost(candidate);
+        if (c + 1e-9 < bestCost) {
+          tour.splice(0, tour.length, ...candidate);
+          bestCost = c;
           improved = true;
         }
       }
     }
   }
 
-  const body = returnToDepot ? pts.slice(1, -1) : pts.slice(1);
-  return (body as GeoStop[]).map((s) => s.id);
+  const body = returnToDepot ? tour.slice(1, -1) : tour.slice(1);
+  return body.map((idx) => stops[idx - 1].id);
 }
 
 export interface RouteLeg {
