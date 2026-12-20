@@ -1,36 +1,70 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FleetDash
 
-## Getting Started
+Delivery management for companies with their own vans: dispatch, route optimisation, a driver app,
+live customer tracking, analytics — and multi-company (SaaS) subscriptions with a third-party API.
 
-First, run the development server:
+Built with Next.js 14, Prisma + PostgreSQL, Tailwind. Maps use OpenStreetMap (no API key);
+postcodes are looked up with postcodes.io (free, no key).
+
+## Who uses what
+
+| Who | Where | What they do |
+| --- | --- | --- |
+| Platform owner (you) | `/platform` | See every company, MRR, usage; change plans, extend trials, pause accounts |
+| Company admin | `/admin/*` | Overview, Live Map, Dispatch, Routes, Drivers, Vehicles, Settings (plan, API keys) |
+| Driver | `/driver/dashboard` on their phone | Next stop, navigation, call/text customer, photo + signature proof |
+| Customer | `/track` | Live status, stops before them, arrival window, van on the map, proof, rating |
+| Other businesses | `/signup` | Start a 14-day free trial of their own workspace |
+| Shops / systems | `/api/v1/orders` | Push orders and read status with an API key |
+
+## Run it locally
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env            # then edit JWT_SECRET
+docker compose up -d db         # PostgreSQL
+npm install
+npx prisma db push              # create / update tables
+npm run db:seed                 # your company, owner login, demo driver + orders
+npm run dev                     # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`npm run db:seed` is safe to run again after every update: it never deletes anything and moves data
+created before multi-company support into your own company.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Logins after seeding: `admin@dxpcourier.co.uk / admin123` (platform owner + DXP admin) and
+`driver1@dxpcourier.co.uk / driver123`. **Change these before going live.**
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Updating an existing install
 
-## Learn More
+```bash
+git pull
+npm install
+npx prisma db push
+npm run db:seed
+npm run dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+## Plans and payments
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Plans, prices and limits live in `src/lib/plans.ts`. Without Stripe, change a company's plan from `/platform`.
+To take card payments, fill the `STRIPE_*` values in `.env` (see `.env.example`) and add a webhook in Stripe
+pointing at `https://YOUR-DOMAIN/api/billing/webhook` with these events: `checkout.session.completed`,
+`customer.subscription.updated`, `customer.subscription.deleted`, `invoice.payment_failed`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Third-party API
 
-## Deploy on Vercel
+Company admins create keys in **Settings → API & integrations** (Pro and Business plans).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+curl -X POST https://YOUR-DOMAIN/api/v1/orders \
+  -H "Authorization: Bearer fd_live_…" -H "Content-Type: application/json" \
+  -d '{"reference":"WEB-1001","customerName":"John Smith","deliveryAddress":"14 High Street, Aylesbury","postcode":"HP20 1SQ"}'
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`GET /api/v1/orders/:trackingNumber`, `GET /api/v1/orders?updatedSince=…`, `DELETE /api/v1/orders/:trackingNumber` (pending only).
+
+## Production notes
+
+- Set `JWT_SECRET`, `NEXT_PUBLIC_APP_URL` and `TZ=Europe/London`.
+- Live location and the camera need **HTTPS** on phones.
+- Delivery photos are stored in `public/uploads` (a Docker volume in `docker-compose.yml`) and served through `/api/files`.

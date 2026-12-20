@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
-import { getSessionFromRequest, requireRole } from "@/lib/auth";
+import { authorize } from "@/lib/auth";
+import { checkDriverAllowance } from "@/lib/company";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 
 export async function GET(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  const denied = requireRole(session, "ADMIN");
-  if (denied) return denied;
+  const auth = await authorize(req, "ADMIN");
+  if (auth instanceof Response) return auth;
 
   const drivers = await prisma.user.findMany({
-    where: { role: "DRIVER" },
-    select: { id: true, name: true, email: true, phone: true, active: true, createdAt: true },
-    orderBy: { name: "asc" },
+    where: { role: "DRIVER", companyId: auth.companyId },
+    select: { id: true, name: true, email: true, phone: true, active: true, createdAt: true, lastLocationAt: true },
+    orderBy: [{ active: "desc" }, { name: "asc" }],
   });
 
   return NextResponse.json({ drivers });
@@ -26,28 +26,32 @@ const createDriverSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  const denied = requireRole(session, "ADMIN");
-  if (denied) return denied;
+  const auth = await authorize(req, "ADMIN");
+  if (auth instanceof Response) return auth;
+  const { companyId } = auth;
 
   try {
     const body = await req.json();
     const data = createDriverSchema.parse(body);
+    const email = data.email.toLowerCase().trim();
 
-    const existing = await prisma.user.findUnique({ where: { email: data.email } });
+    const blocked = await checkDriverAllowance(companyId);
+    if (blocked) return blocked;
+
+    // Emails are unique across the whole platform (one login per person)
+    const existing = await prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } } });
     if (existing) {
       return NextResponse.json({ error: "Email already in use" }, { status: 409 });
     }
 
-    const hashedPassword = await bcrypt.hash(data.password, 12);
-
     const driver = await prisma.user.create({
       data: {
         name: data.name,
-        email: data.email,
-        password: hashedPassword,
+        email,
+        password: await bcrypt.hash(data.password, 12),
         phone: data.phone,
         role: "DRIVER",
+        companyId,
       },
       select: { id: true, name: true, email: true, phone: true, role: true },
     });

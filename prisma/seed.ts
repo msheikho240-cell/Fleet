@@ -3,71 +3,113 @@ import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
+/**
+ * Safe to run any time (and after every update):
+ * - makes sure the platform owner's own company exists,
+ * - moves any data from before multi-company support into that company,
+ * - creates the demo logins and sample orders if they are missing.
+ */
 async function main() {
   console.log("Seeding database...");
 
-  // Create admin user
-  const adminPassword = await bcrypt.hash("admin123", 12);
-  const admin = await prisma.user.upsert({
-    where: { email: "admin@dxpcourier.co.uk" },
+  const companyName = process.env.DEFAULT_COMPANY_NAME || "DXP Courier";
+  const depotPostcode = process.env.DEPOT_POSTCODE || "HP18 9QQ";
+
+  // 1. Your own company — free forever on the Business plan
+  const company = await prisma.company.upsert({
+    where: { slug: "dxp-courier" },
     update: {},
     create: {
-      email: "admin@dxpcourier.co.uk",
-      password: adminPassword,
-      name: "Admin",
-      role: "ADMIN",
+      name: companyName,
+      slug: "dxp-courier",
+      trackingPrefixes: "DXP,FH",
+      depotPostcode,
+      plan: "BUSINESS",
+      status: "ACTIVE",
     },
   });
-  console.log("Admin user:", admin.email);
+  console.log("Company:", company.name);
 
-  // Create a demo driver
-  const driverPassword = await bcrypt.hash("driver123", 12);
+  // 2. Anything created before companies existed belongs to it
+  const moved = await Promise.all([
+    prisma.user.updateMany({ where: { companyId: null }, data: { companyId: company.id } }),
+    prisma.order.updateMany({ where: { companyId: null }, data: { companyId: company.id } }),
+    prisma.route.updateMany({ where: { companyId: null }, data: { companyId: company.id } }),
+    prisma.vehicle.updateMany({ where: { companyId: null }, data: { companyId: company.id } }),
+  ]);
+  const movedTotal = moved.reduce((s, r) => s + r.count, 0);
+  if (movedTotal) console.log(`Moved ${movedTotal} existing records into ${company.name}`);
+
+  // 3. Platform owner (you): admin of your company + the Platform panel
+  const ownerEmail = (process.env.OWNER_EMAIL || "admin@dxpcourier.co.uk").toLowerCase();
+  const existingOwner = await prisma.user.findUnique({ where: { email: ownerEmail } });
+  if (existingOwner) {
+    if (existingOwner.role !== "SUPER_ADMIN") {
+      await prisma.user.update({ where: { id: existingOwner.id }, data: { role: "SUPER_ADMIN", companyId: existingOwner.companyId || company.id } });
+      console.log("Upgraded to platform owner:", ownerEmail);
+    }
+  } else {
+    await prisma.user.create({
+      data: {
+        email: ownerEmail,
+        password: await bcrypt.hash(process.env.OWNER_PASSWORD || "admin123", 12),
+        name: "Admin",
+        role: "SUPER_ADMIN",
+        companyId: company.id,
+      },
+    });
+    console.log("Platform owner:", ownerEmail);
+  }
+
+  // 4. Demo driver + van
   const driver = await prisma.user.upsert({
     where: { email: "driver1@dxpcourier.co.uk" },
     update: {},
     create: {
       email: "driver1@dxpcourier.co.uk",
-      password: driverPassword,
+      password: await bcrypt.hash("driver123", 12),
       name: "Demo Driver",
       role: "DRIVER",
       phone: "07700900001",
+      companyId: company.id,
     },
   });
   console.log("Driver user:", driver.email);
 
-  // Create a demo vehicle
-  const vehicle = await prisma.vehicle.upsert({
-    where: { registration: "AB12 CDE" },
-    update: {},
-    create: {
-      registration: "AB12 CDE",
-      make: "Mercedes",
-      model: "Sprinter",
-    },
-  });
-  console.log("Vehicle:", vehicle.registration);
+  const van = await prisma.vehicle.findFirst({ where: { companyId: company.id, registration: "AB12 CDE" } });
+  if (!van) {
+    await prisma.vehicle.create({ data: { registration: "AB12 CDE", make: "Mercedes", model: "Sprinter", companyId: company.id } });
+    console.log("Vehicle: AB12 CDE");
+  }
 
-  // Create sample orders
+  // 5. Sample orders (only the ones that don't exist yet)
   const sampleOrders = [
-    { customerName: "John Smith", deliveryAddress: "14 High Street, Aylesbury", postcode: "HP20 1SQ", description: "3-seater sofa bed", trackingNumber: "DXP-10000001" },
-    { customerName: "Sarah Jones", deliveryAddress: "22 Buckingham Road, Bicester", postcode: "OX26 6BT", description: "Coffee table", trackingNumber: "DXP-10000002" },
-    { customerName: "Michael Brown", deliveryAddress: "7 Church Lane, Thame", postcode: "OX9 3AJ", description: "Wardrobe set", trackingNumber: "DXP-10000003" },
-    { customerName: "Emma Wilson", deliveryAddress: "31 Station Road, Haddenham", postcode: "HP17 8AN", description: "Dining table + 4 chairs", trackingNumber: "DXP-10000004" },
-    { customerName: "David Taylor", deliveryAddress: "5 Mill End, Long Crendon", postcode: "HP18 9BG", description: "King size bed frame", trackingNumber: "DXP-10000005" },
+    { customerName: "John Smith", deliveryAddress: "14 High Street, Aylesbury", postcode: "HP20 1SQ", description: "3-seater sofa bed", trackingNumber: "DXP-10000001", sellingPrice: 649, services: [{ name: "Room of Choice Delivery", price: 0 }] },
+    { customerName: "Sarah Jones", deliveryAddress: "22 Buckingham Road, Bicester", postcode: "OX26 6BT", description: "Coffee table", trackingNumber: "DXP-10000002", sellingPrice: 189 },
+    { customerName: "Michael Brown", deliveryAddress: "7 Church Lane, Thame", postcode: "OX9 3AJ", description: "Wardrobe set", trackingNumber: "DXP-10000003", sellingPrice: 899, services: [{ name: "Assembly", price: 45 }] },
+    { customerName: "Emma Wilson", deliveryAddress: "31 Station Road, Haddenham", postcode: "HP17 8AN", description: "Dining table + 4 chairs", trackingNumber: "DXP-10000004", sellingPrice: 549, services: [{ name: "Assembly", price: 35 }, { name: "Removal of Old Item", price: 25 }] },
+    { customerName: "David Taylor", deliveryAddress: "5 Mill End, Long Crendon", postcode: "HP18 9BG", description: "King size bed frame", trackingNumber: "DXP-10000005", sellingPrice: 479, services: [{ name: "Fitting", price: 40 }] },
   ];
 
-  for (const o of sampleOrders) {
-    await prisma.order.upsert({
-      where: { trackingNumber: o.trackingNumber },
-      update: {},
-      create: o,
+  let created = 0;
+  for (const { services, ...o } of sampleOrders) {
+    const exists = await prisma.order.findUnique({ where: { trackingNumber: o.trackingNumber } });
+    if (exists) continue;
+    await prisma.order.create({
+      data: {
+        ...o,
+        companyId: company.id,
+        services: services?.length ? { create: services } : undefined,
+        events: { create: { status: "PENDING", note: "Order received" } },
+      },
     });
+    created++;
   }
-  console.log(`Created ${sampleOrders.length} sample orders`);
+  if (created) console.log(`Created ${created} sample orders`);
 
   console.log("\n--- Login Credentials ---");
-  console.log("Admin:  admin@dxpcourier.co.uk / admin123");
-  console.log("Driver: driver1@dxpcourier.co.uk / driver123");
+  console.log(`Owner/Admin: ${ownerEmail} / ${existingOwner ? "(your existing password)" : process.env.OWNER_PASSWORD || "admin123"}`);
+  console.log("Driver:      driver1@dxpcourier.co.uk / driver123");
   console.log("-------------------------\n");
 }
 

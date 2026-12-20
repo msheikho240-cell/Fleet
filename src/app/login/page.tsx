@@ -31,8 +31,13 @@ export default function LoginPage() {
         return;
       }
 
-      document.cookie = `token=${data.token}; path=/; max-age=${60 * 60 * 24 * 7}`;
-      router.push(data.role === "ADMIN" ? "/admin/dispatch" : "/driver/dashboard");
+      // The session cookie is set by the server (httpOnly). Go back to the page they wanted, if any.
+      const role = data.user?.role;
+      const next = new URLSearchParams(window.location.search).get("next");
+      const home = role === "ADMIN" ? "/admin/overview" : "/driver/dashboard";
+      const allowed = next && next.startsWith("/") && !next.startsWith("//") && (role === "ADMIN" || !next.startsWith("/admin"));
+      router.replace(allowed ? next : home);
+      router.refresh();
     } catch {
       setError("Something went wrong");
     } finally {
@@ -157,9 +162,13 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <p className="text-center text-slate-400 text-sm mt-8">
-            Secure access to your delivery management platform
+          <p className="text-center text-slate-500 text-sm mt-8">
+            New here?{" "}
+            <a href="/signup" className="text-brand-600 font-semibold hover:underline">
+              Start a free trial for your company
+            </a>
           </p>
+          <p className="text-center text-slate-400 text-xs mt-3">Drivers: ask your office for your login.</p>
         </div>
       </div>
     </div>

@@ -1,7 +1,6 @@
-"use client";
-
-// Orders page redirects to dispatch (dispatch IS the orders view with extra controls)
 import { redirect } from "next/navigation";
+
+// Orders live in Dispatch (same list with extra controls)
 export default function OrdersPage() {
   redirect("/admin/dispatch");
 }

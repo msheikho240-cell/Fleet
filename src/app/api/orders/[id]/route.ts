@@ -1,0 +1,110 @@
+import { NextRequest, NextResponse } from "next/server";
+import prisma from "@/lib/db";
+import { authorize } from "@/lib/auth";
+import { geocodePostcode, normalisePostcode } from "@/lib/geo";
+import { logEvent } from "@/lib/events";
+import { z } from "zod";
+
+type Ctx = { params: { id: string } };
+
+// GET /api/orders/:id — full order with history (admin, or the driver it is assigned to)
+export async function GET(req: NextRequest, { params }: Ctx) {
+  const auth = await authorize(req, "DRIVER");
+  if (auth instanceof Response) return auth;
+  const { session, companyId, isAdmin } = auth;
+
+  const order = await prisma.order.findFirst({
+    where: { id: params.id, companyId },
+    include: {
+      driver: { select: { id: true, name: true, phone: true } },
+      route: {
+        select: {
+          id: true,
+          name: true,
+          date: true,
+          orders: {
+            select: { id: true, deliverySequence: true, status: true },
+            orderBy: { deliverySequence: "asc" },
+          },
+        },
+      },
+      services: { select: { id: true, name: true, price: true, notes: true } },
+      events: { orderBy: { createdAt: "asc" } },
+    },
+  });
+
+  if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  if (!isAdmin && order.driverId !== session.userId) {
+    return NextResponse.json({ error: "Not your order" }, { status: 403 });
+  }
+
+  return NextResponse.json({ order });
+}
+
+const updateSchema = z.object({
+  customerName: z.string().min(1).optional(),
+  customerEmail: z.string().email().nullable().optional(),
+  customerPhone: z.string().nullable().optional(),
+  deliveryAddress: z.string().min(1).optional(),
+  postcode: z.string().min(3).optional(),
+  description: z.string().nullable().optional(),
+  notes: z.string().nullable().optional(),
+  sellingPrice: z.number().min(0).nullable().optional(),
+  /** Take the order off its route and put it back in the pending pool. */
+  unassign: z.boolean().optional(),
+});
+
+// PATCH /api/orders/:id — edit details or unassign (admin)
+export async function PATCH(req: NextRequest, { params }: Ctx) {
+  const auth = await authorize(req, "ADMIN");
+  if (auth instanceof Response) return auth;
+  const { companyId } = auth;
+
+  try {
+    const body = updateSchema.parse(await req.json());
+    const existing = await prisma.order.findFirst({ where: { id: params.id, companyId } });
+    if (!existing) return NextResponse.json({ error: "Order not found" }, { status: 404 });
+
+    const { unassign, ...fields } = body;
+    const data: Record<string, unknown> = { ...fields };
+
+    if (fields.postcode) {
+      const pc = normalisePostcode(fields.postcode);
+      data.postcode = pc;
+      if (pc !== existing.postcode) {
+        const ll = await geocodePostcode(pc);
+        data.latitude = ll?.lat ?? null;
+        data.longitude = ll?.lng ?? null;
+      }
+    }
+
+    if (unassign) {
+      data.routeId = null;
+      data.driverId = null;
+      data.deliverySequence = null;
+      data.status = "PENDING";
+      data.outForDeliveryAt = null;
+    }
+
+    const order = await prisma.order.update({ where: { id: params.id }, data });
+    if (unassign) await logEvent(order.id, "PENDING", "Removed from route");
+
+    return NextResponse.json({ order });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      return NextResponse.json({ error: "Invalid input", details: err.errors }, { status: 400 });
+    }
+    console.error("Update order error:", err);
+    return NextResponse.json({ error: "Server error" }, { status: 500 });
+  }
+}
+
+// DELETE /api/orders/:id (admin)
+export async function DELETE(req: NextRequest, { params }: Ctx) {
+  const auth = await authorize(req, "ADMIN");
+  if (auth instanceof Response) return auth;
+
+  const { count } = await prisma.order.deleteMany({ where: { id: params.id, companyId: auth.companyId } });
+  if (count === 0) return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  return NextResponse.json({ success: true });
+}

@@ -1,0 +1,278 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { formatMoney, STATUS_LABELS, statusStyle, trackingUrl } from "@/lib/tracking";
+import { api, btnDanger, btnSecondary, ICON, Icon, Spinner, StatusBadge, Stars } from "@/components/ui/kit";
+import { toast } from "@/components/ui/Toast";
+
+interface FullOrder {
+  id: string;
+  trackingNumber: string;
+  externalRef: string | null;
+  source: string;
+  status: string;
+  customerName: string;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  deliveryAddress: string;
+  postcode: string;
+  description: string | null;
+  notes: string | null;
+  sellingPrice: number | null;
+  deliverySequence: number | null;
+  proofPhoto: string | null;
+  proofSignature: string | null;
+  recipientName: string | null;
+  deliveredAt: string | null;
+  failureReason: string | null;
+  rating: number | null;
+  feedback: string | null;
+  createdAt: string;
+  driver: { id: string; name: string; phone: string | null } | null;
+  route: { id: string; name: string; date: string } | null;
+  services: { id: string; name: string; price: number }[];
+  events: { id: string; status: string; note: string | null; createdAt: string }[];
+}
+
+export default function OrderDrawer({
+  orderId,
+  onClose,
+  onChanged,
+  onEdit,
+}: {
+  orderId: string;
+  onClose: () => void;
+  onChanged: () => void;
+  onEdit: (o: FullOrder) => void;
+}) {
+  const [order, setOrder] = useState<FullOrder | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const load = useCallback(() => {
+    api<{ order: FullOrder }>(`/api/orders/${orderId}`)
+      .then((d) => setOrder(d.order))
+      .catch((e) => toast(e.message, "error"));
+  }, [orderId]);
+
+  useEffect(() => {
+    setOrder(null);
+    setConfirmDelete(false);
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const link = order ? trackingUrl(order.trackingNumber, order.postcode) : "";
+
+  const unassign = async () => {
+    setBusy(true);
+    try {
+      await api(`/api/orders/${orderId}`, { method: "PATCH", json: { unassign: true } });
+      toast("Moved back to Pending");
+      load();
+      onChanged();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!confirmDelete) return setConfirmDelete(true);
+    setBusy(true);
+    try {
+      await api(`/api/orders/${orderId}`, { method: "DELETE" });
+      toast("Order deleted");
+      onChanged();
+      onClose();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+      setBusy(false);
+    }
+  };
+
+  const total = order ? (order.sellingPrice || 0) + order.services.reduce((s, x) => s + x.price, 0) : 0;
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[2px] animate-fade-in" onClick={onClose} />
+      <aside className="relative w-full sm:max-w-md h-full bg-white shadow-2xl flex flex-col animate-slide-in overflow-hidden">
+        {!order ? (
+          <div className="flex-1 flex items-center justify-center">
+            <Spinner />
+          </div>
+        ) : (
+          <>
+            {/* Header */}
+            <div className="p-5 border-b border-slate-100" style={{ background: `linear-gradient(135deg, ${statusStyle(order.status).hex}14, transparent)` }}>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-mono text-xs text-slate-500">{order.trackingNumber}</p>
+                  <h2 className="text-xl font-bold text-slate-900 truncate">{order.customerName}</h2>
+                  <div className="flex items-center gap-2 mt-2 flex-wrap">
+                    <StatusBadge status={order.status} />
+                    {order.source !== "dashboard" && (
+                      <span className="text-[11px] font-semibold uppercase tracking-wide bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md">via {order.source}</span>
+                    )}
+                    {order.externalRef && <span className="text-[11px] text-slate-500">Ref {order.externalRef}</span>}
+                  </div>
+                </div>
+                <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+                  <Icon d={ICON.close} />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {/* Customer */}
+              <section className="space-y-2 text-sm">
+                <div className="flex gap-3">
+                  <Icon d={ICON.pin} className="w-5 h-5 text-slate-400 flex-shrink-0" />
+                  <div>
+                    <p className="text-slate-800">{order.deliveryAddress}</p>
+                    <p className="font-mono text-xs text-slate-500">{order.postcode}</p>
+                  </div>
+                </div>
+                {order.customerPhone && (
+                  <a href={`tel:${order.customerPhone}`} className="flex gap-3 text-brand-700 hover:underline">
+                    <Icon d={ICON.phone} className="w-5 h-5 text-slate-400" />
+                    {order.customerPhone}
+                  </a>
+                )}
+                {order.customerEmail && <p className="pl-8 text-slate-600">{order.customerEmail}</p>}
+              </section>
+
+              {(order.description || order.notes) && (
+                <section className="bg-slate-50 rounded-xl p-4 text-sm space-y-1.5 border border-slate-100">
+                  {order.description && <p className="text-slate-800 font-medium">{order.description}</p>}
+                  {order.notes && <p className="text-amber-800 bg-amber-50 rounded-lg px-3 py-2 text-xs">📝 {order.notes}</p>}
+                </section>
+              )}
+
+              {/* Money */}
+              <section className="border border-slate-200 rounded-xl divide-y divide-slate-100 text-sm">
+                <div className="flex justify-between px-4 py-2.5">
+                  <span className="text-slate-500">Goods</span>
+                  <span className="font-semibold">{formatMoney(order.sellingPrice)}</span>
+                </div>
+                {order.services.map((s) => (
+                  <div key={s.id} className="flex justify-between px-4 py-2.5">
+                    <span className="text-violet-700">{s.name}</span>
+                    <span className="font-semibold">{formatMoney(s.price)}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between px-4 py-2.5 bg-slate-50 rounded-b-xl">
+                  <span className="font-semibold text-slate-700">Total</span>
+                  <span className="font-bold text-slate-900">{formatMoney(total)}</span>
+                </div>
+              </section>
+
+              {/* Route */}
+              {order.route && (
+                <section className="flex items-center gap-3 text-sm bg-brand-50/60 border border-brand-100 rounded-xl px-4 py-3">
+                  <Icon d={ICON.truck} className="w-5 h-5 text-brand-500" />
+                  <div>
+                    <p className="font-semibold text-slate-800">
+                      {order.route.name} {order.deliverySequence ? `· stop ${order.deliverySequence}` : ""}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {new Date(order.route.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}
+                      {order.driver ? ` · ${order.driver.name}` : ""}
+                    </p>
+                  </div>
+                </section>
+              )}
+
+              {/* Proof */}
+              {(order.proofPhoto || order.proofSignature) && (
+                <section>
+                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Proof of delivery</p>
+                  {order.recipientName && <p className="text-sm text-slate-700 mb-2">Received by <b>{order.recipientName}</b></p>}
+                  <div className="grid grid-cols-2 gap-2">
+                    {order.proofPhoto && (
+                      <a href={order.proofPhoto} target="_blank" rel="noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={order.proofPhoto} alt="Delivery photo" className="rounded-xl border border-slate-200 aspect-square object-cover w-full" />
+                      </a>
+                    )}
+                    {order.proofSignature && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={order.proofSignature} alt="Signature" className="rounded-xl border border-slate-200 bg-white aspect-square object-contain w-full p-2" />
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {order.failureReason && order.status === "FAILED" && (
+                <section className="bg-red-50 border border-red-100 text-red-700 rounded-xl px-4 py-3 text-sm">
+                  <b>Failed:</b> {order.failureReason}
+                </section>
+              )}
+
+              {order.rating && (
+                <section className="bg-amber-50/60 border border-amber-100 rounded-xl px-4 py-3">
+                  <Stars value={order.rating} />
+                  {order.feedback && <p className="text-sm text-slate-700 mt-1">&ldquo;{order.feedback}&rdquo;</p>}
+                </section>
+              )}
+
+              {/* History */}
+              <section>
+                <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">History</p>
+                <ol className="relative border-l-2 border-slate-100 ml-2 space-y-4">
+                  {order.events.length === 0 && <li className="ml-5 text-sm text-slate-400">Created {new Date(order.createdAt).toLocaleString("en-GB")}</li>}
+                  {order.events.map((e) => (
+                    <li key={e.id} className="ml-5">
+                      <span className="absolute -left-[7px] w-3 h-3 rounded-full ring-4 ring-white" style={{ background: statusStyle(e.status).hex }} />
+                      <p className="text-sm font-semibold text-slate-800">{STATUS_LABELS[e.status]}</p>
+                      {e.note && <p className="text-xs text-slate-500">{e.note}</p>}
+                      <p className="text-[11px] text-slate-400">{new Date(e.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</p>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            </div>
+
+            {/* Actions */}
+            <div className="p-4 border-t border-slate-100 space-y-2 pb-safe">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => {
+                    navigator.clipboard?.writeText(link);
+                    toast("Tracking link copied");
+                  }}
+                  className={btnSecondary}
+                >
+                  <Icon d={ICON.copy} className="w-4 h-4" /> Copy link
+                </button>
+                <a href={link} target="_blank" rel="noreferrer" className={btnSecondary}>
+                  <Icon d={ICON.link} className="w-4 h-4" /> Open tracking
+                </a>
+                <button onClick={() => onEdit(order)} className={btnSecondary} disabled={busy}>
+                  <Icon d={ICON.cog} className="w-4 h-4" /> Edit details
+                </button>
+                {order.route && !["DELIVERED"].includes(order.status) ? (
+                  <button onClick={unassign} className={btnSecondary} disabled={busy}>
+                    <Icon d={ICON.back} className="w-4 h-4" /> Back to Pending
+                  </button>
+                ) : (
+                  <span />
+                )}
+              </div>
+              <button onClick={remove} disabled={busy} className={`${btnDanger} w-full`}>
+                <Icon d={ICON.trash} className="w-4 h-4" />
+                {confirmDelete ? "Tap again to delete permanently" : "Delete order"}
+              </button>
+            </div>
+          </>
+        )}
+      </aside>
+    </div>
+  );
+}

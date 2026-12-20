@@ -1,152 +1,267 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import { localDateKey } from "@/lib/dates";
+import { STATUS_LABELS, statusStyle } from "@/lib/tracking";
+import { api, btnSuccess, EmptyState, ICON, Icon, PageLoader, Spinner, StatusBadge } from "@/components/ui/kit";
+import { toast } from "@/components/ui/Toast";
+import { LocationChip, useLocationSharing } from "@/components/driver/useLocationSharing";
+import { googleMapsLink, googleRouteLink } from "@/components/driver/nav-links";
+import type { MapLine, MapMarker } from "@/components/map/LiveMap";
 
-interface Order {
+const LiveMap = dynamic(() => import("@/components/map/LiveMap"), { ssr: false });
+
+interface Stop {
   id: string;
   trackingNumber: string;
   status: string;
   customerName: string;
+  customerPhone: string | null;
   deliveryAddress: string;
   postcode: string;
   description: string | null;
+  notes: string | null;
+  deliverySequence: number | null;
+  latitude: number | null;
+  longitude: number | null;
+  services: { name: string; price: number }[];
 }
 
 interface Route {
   id: string;
   name: string;
   date: string;
+  startedAt: string | null;
+  completedAt: string | null;
   vehicle: { registration: string; make: string; model: string } | null;
-  orders: Order[];
+  orders: Stop[];
 }
 
-const STATUS_STYLES: Record<string, { bg: string; text: string; dot: string }> = {
-  PENDING: { bg: "bg-slate-100", text: "text-slate-700", dot: "bg-slate-400" },
-  ASSIGNED: { bg: "bg-blue-50", text: "text-blue-700", dot: "bg-blue-500" },
-  IN_TRANSIT: { bg: "bg-amber-50", text: "text-amber-700", dot: "bg-amber-500" },
-  OUT_FOR_DELIVERY: { bg: "bg-orange-50", text: "text-orange-700", dot: "bg-orange-500" },
-  DELIVERED: { bg: "bg-emerald-50", text: "text-emerald-700", dot: "bg-emerald-500" },
-  FAILED: { bg: "bg-red-50", text: "text-red-700", dot: "bg-red-500" },
-};
+const DONE = ["DELIVERED", "FAILED"];
 
 export default function DriverDashboard() {
-  const [routes, setRoutes] = useState<Route[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [routes, setRoutes] = useState<Route[] | null>(null);
+  const [depot, setDepot] = useState<{ lat: number; lng: number } | null>(null);
+  const [starting, setStarting] = useState<string | null>(null);
+  const [showMap, setShowMap] = useState(true);
+  const { state: gps, position } = useLocationSharing(true);
 
-  useEffect(() => {
-    const today = new Date().toISOString().split("T")[0];
-    fetch(`/api/routes?date=${today}`)
-      .then((r) => r.json())
-      .then((d) => { setRoutes(d.routes || []); setLoading(false); });
+  const load = useCallback(() => {
+    api<{ routes: Route[]; depot: { lat: number; lng: number } | null }>(`/api/routes?date=${localDateKey()}`)
+      .then((d) => {
+        setRoutes(d.routes);
+        setDepot(d.depot);
+      })
+      .catch((e) => toast(e.message, "error"));
   }, []);
 
-  const totalOrders = routes.reduce((sum, r) => sum + r.orders.length, 0);
-  const delivered = routes.reduce((sum, r) => sum + r.orders.filter((o) => o.status === "DELIVERED").length, 0);
-  const pending = totalOrders - delivered;
-  const progress = totalOrders > 0 ? Math.round((delivered / totalOrders) * 100) : 0;
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const stops = useMemo(() => (routes || []).flatMap((r) => r.orders), [routes]);
+  const total = stops.length;
+  const done = stops.filter((o) => DONE.includes(o.status)).length;
+  const progress = total ? Math.round((done / total) * 100) : 0;
+  const next = stops.find((o) => o.status === "OUT_FOR_DELIVERY") || stops.find((o) => !DONE.includes(o.status));
+  const remaining = stops.filter((o) => !DONE.includes(o.status));
+
+  const { markers, lines } = useMemo(() => {
+    const markers: MapMarker[] = [];
+    const pts: [number, number][] = [];
+    if (depot) markers.push({ id: "depot", lat: depot.lat, lng: depot.lng, kind: "depot", title: "Depot" });
+    stops.forEach((o, i) => {
+      if (o.latitude == null || o.longitude == null) return;
+      if (!DONE.includes(o.status)) pts.push([o.latitude, o.longitude]);
+      markers.push({
+        id: o.id,
+        lat: o.latitude,
+        lng: o.longitude,
+        label: String(o.deliverySequence ?? i + 1),
+        color: DONE.includes(o.status) ? statusStyle(o.status).hex : o.id === next?.id ? "#f97316" : "#4f46e5",
+        title: `${o.deliverySequence ?? i + 1}. ${o.customerName}`,
+        subtitle: `${o.postcode} · ${STATUS_LABELS[o.status]}`,
+      });
+    });
+    if (position) {
+      markers.push({ id: "me", lat: position.lat, lng: position.lng, kind: "van", title: "You" });
+      pts.unshift([position.lat, position.lng]);
+    }
+    return { markers, lines: [{ id: "todo", points: pts, color: "#4f46e5", dashed: true }] as MapLine[] };
+  }, [stops, depot, position, next]);
+
+  const startRoute = async (id: string) => {
+    setStarting(id);
+    try {
+      await api(`/api/routes/${id}/start`, { method: "POST" });
+      toast("Route started — customers have been told you're on the way");
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not start", "error");
+    } finally {
+      setStarting(null);
+    }
+  };
+
+  if (!routes) return <PageLoader />;
+
+  const notStarted = routes.filter((r) => !r.startedAt && r.orders.some((o) => o.status === "ASSIGNED"));
+  const routeLink = googleRouteLink(remaining.map((o) => ({ lat: o.latitude, lng: o.longitude, address: o.deliveryAddress, postcode: o.postcode })));
 
   return (
-    <div className="p-6 lg:p-8 animate-fade-in">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-slate-900">Today&apos;s Deliveries</h1>
-        <p className="text-slate-500 text-sm mt-0.5">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</p>
+    <div className="p-4 sm:p-6 lg:p-8 animate-fade-in max-w-3xl pb-safe">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-5">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Today&apos;s deliveries</h1>
+          <p className="text-slate-500 text-sm">{new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</p>
+        </div>
+        <LocationChip state={gps} />
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-4 mb-8">
-        {[
-          { label: "Total", value: totalOrders, gradient: "from-brand-500 to-brand-600", bg: "bg-brand-50", textColor: "text-brand-700" },
-          { label: "Delivered", value: delivered, gradient: "from-emerald-500 to-emerald-600", bg: "bg-emerald-50", textColor: "text-emerald-700" },
-          { label: "Remaining", value: pending, gradient: "from-amber-500 to-orange-500", bg: "bg-amber-50", textColor: "text-amber-700" },
-        ].map((s) => (
-          <div key={s.label} className={`${s.bg} rounded-2xl p-6 border border-slate-100 shadow-card`}>
-            <div className="flex items-center justify-between mb-2">
-              <div className={`w-10 h-10 bg-gradient-to-br ${s.gradient} rounded-xl flex items-center justify-center`}>
-                <span className="text-lg font-bold text-white">{s.value}</span>
-              </div>
-            </div>
-            <p className={`text-3xl font-bold ${s.textColor} animate-count-up`}>{s.value}</p>
-            <p className="text-sm text-slate-500 font-medium">{s.label}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Progress bar */}
-      {totalOrders > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 mb-8 shadow-card">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-sm font-semibold text-slate-700">Today&apos;s Progress</span>
-            <span className="text-sm font-bold text-brand-600">{progress}%</span>
-          </div>
-          <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-gradient-to-r from-brand-500 to-brand-600 rounded-full transition-all duration-1000"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <svg className="animate-spin w-8 h-8 text-brand-500" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-          </svg>
-        </div>
-      ) : routes.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-16 text-center shadow-card">
-          <div className="w-16 h-16 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <svg className="w-8 h-8 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498l4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 00-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0z" />
-            </svg>
-          </div>
-          <p className="text-slate-400 font-medium">No routes assigned for today</p>
-        </div>
+      {routes.length === 0 ? (
+        <EmptyState icon={ICON.map} title="No route for today yet" text="When the office plans your route it will appear here. Pull down or reopen the app to refresh." />
       ) : (
-        routes.map((route) => (
-          <div key={route.id} className="bg-white rounded-2xl border border-slate-200 mb-4 overflow-hidden shadow-card hover:shadow-card-hover transition-all">
-            <div className="p-5 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+        <>
+          {/* Progress */}
+          <div className="bg-gradient-to-br from-brand-600 to-brand-800 rounded-2xl p-5 text-white mb-4 shadow-card">
+            <div className="flex items-end justify-between mb-3">
               <div>
-                <h3 className="font-bold text-slate-900">{route.name}</h3>
-                {route.vehicle && (
-                  <p className="text-xs text-slate-500 mt-0.5">{route.vehicle.make} {route.vehicle.model} &mdash; {route.vehicle.registration}</p>
-                )}
+                <p className="text-brand-100 text-sm">Completed</p>
+                <p className="text-4xl font-extrabold tabular-nums">
+                  {done}
+                  <span className="text-brand-200 text-2xl font-bold">/{total}</span>
+                </p>
               </div>
-              <span className="text-xs font-semibold text-brand-600 bg-brand-50 px-3 py-1 rounded-lg border border-brand-100">
-                {route.orders.length} stops
-              </span>
+              <p className="text-right text-sm text-brand-100">
+                {routes[0].vehicle ? routes[0].vehicle.registration : routes[0].name}
+                <br />
+                {remaining.length} stop{remaining.length === 1 ? "" : "s"} to go
+              </p>
             </div>
-            <div className="divide-y divide-slate-100">
-              {route.orders.map((order) => {
-                const style = STATUS_STYLES[order.status] || { bg: "bg-slate-100", text: "text-slate-700", dot: "bg-slate-400" };
-                return (
-                  <Link
-                    key={order.id}
-                    href={`/driver/route/${order.id}`}
-                    className="flex items-center justify-between p-5 hover:bg-slate-50/50 transition-colors group"
-                  >
-                    <div>
-                      <p className="font-semibold text-sm text-slate-900">{order.customerName}</p>
-                      <p className="text-xs text-slate-500">{order.deliveryAddress}, {order.postcode}</p>
-                      {order.description && <p className="text-xs text-slate-400 mt-0.5">{order.description}</p>}
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold ${style.bg} ${style.text}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} />
-                        {order.status.replace(/_/g, " ")}
-                      </span>
-                      <svg className="w-4 h-4 text-slate-300 group-hover:text-brand-500 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                      </svg>
-                    </div>
-                  </Link>
-                );
-              })}
+            <div className="h-2.5 bg-white/20 rounded-full overflow-hidden">
+              <div className="h-full bg-white rounded-full transition-all duration-700" style={{ width: `${progress}%` }} />
             </div>
           </div>
-        ))
+
+          {notStarted.map((r) => (
+            <button key={r.id} onClick={() => startRoute(r.id)} disabled={starting === r.id} className={`${btnSuccess} w-full !py-4 !text-base mb-4`}>
+              {starting === r.id ? <Spinner className="w-5 h-5 text-white" /> : <Icon d={ICON.truck} className="w-5 h-5" />}
+              Van loaded — start {routes.length > 1 ? r.name : "route"}
+            </button>
+          ))}
+
+          {/* Next stop */}
+          {next ? (
+            <div className="bg-white rounded-2xl border-2 border-orange-200 shadow-card p-5 mb-4">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-orange-600">Next stop · #{next.deliverySequence ?? "?"}</span>
+                <StatusBadge status={next.status} size="sm" />
+              </div>
+              <h2 className="text-xl font-bold text-slate-900">{next.customerName}</h2>
+              <p className="text-slate-600">
+                {next.deliveryAddress}, <b>{next.postcode}</b>
+              </p>
+              {next.description && <p className="text-sm text-slate-500 mt-1">📦 {next.description}</p>}
+              {next.services.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {next.services.map((s, i) => (
+                    <span key={i} className="px-2 py-0.5 bg-violet-50 text-violet-700 border border-violet-100 rounded-lg text-xs font-semibold">
+                      🔧 {s.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {next.notes && <p className="text-sm bg-amber-50 text-amber-900 rounded-lg px-3 py-2 mt-3">📝 {next.notes}</p>}
+              <div className="grid grid-cols-3 gap-2 mt-4">
+                <a
+                  href={googleMapsLink({ lat: next.latitude, lng: next.longitude, address: next.deliveryAddress, postcode: next.postcode })}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex flex-col items-center gap-1 py-3 rounded-xl bg-brand-600 text-white font-semibold text-sm active:scale-95 transition"
+                >
+                  <Icon d={ICON.map} className="w-6 h-6" />
+                  Navigate
+                </a>
+                {next.customerPhone ? (
+                  <a href={`tel:${next.customerPhone}`} className="flex flex-col items-center gap-1 py-3 rounded-xl bg-slate-100 text-slate-800 font-semibold text-sm active:scale-95 transition">
+                    <Icon d={ICON.phone} className="w-6 h-6" />
+                    Call
+                  </a>
+                ) : (
+                  <span className="flex flex-col items-center gap-1 py-3 rounded-xl bg-slate-50 text-slate-300 font-semibold text-sm">
+                    <Icon d={ICON.phone} className="w-6 h-6" />
+                    No phone
+                  </span>
+                )}
+                <Link href={`/driver/route/${next.id}`} className="flex flex-col items-center gap-1 py-3 rounded-xl bg-emerald-600 text-white font-semibold text-sm active:scale-95 transition">
+                  <Icon d={ICON.check} className="w-6 h-6" strokeWidth={2} />
+                  Deliver
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-6 text-center mb-4">
+              <p className="text-3xl mb-1">🎉</p>
+              <p className="font-bold text-emerald-900">All done for today!</p>
+              <p className="text-sm text-emerald-700">Every stop is complete. Safe drive back.</p>
+            </div>
+          )}
+
+          {/* Map */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-card mb-4 overflow-hidden">
+            <button onClick={() => setShowMap(!showMap)} className="w-full flex items-center justify-between px-5 py-3 text-sm font-semibold text-slate-700">
+              <span className="flex items-center gap-2">
+                <Icon d={ICON.map} className="w-4 h-4 text-brand-500" /> Route map
+              </span>
+              <span className="text-slate-400">{showMap ? "Hide" : "Show"}</span>
+            </button>
+            {showMap && <LiveMap markers={markers} lines={lines} scrollZoom={false} fitKey={stops.map((s) => s.id).join(",")} className="h-64 border-t border-slate-100" />}
+            {routeLink && remaining.length > 1 && (
+              <a href={routeLink} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-brand-700 border-t border-slate-100 hover:bg-brand-50">
+                Open all {Math.min(remaining.length, 10)} remaining stops in Google Maps →
+              </a>
+            )}
+          </div>
+
+          {/* All stops */}
+          {routes.map((route) => (
+            <div key={route.id} className="bg-white rounded-2xl border border-slate-200 mb-4 overflow-hidden shadow-card">
+              <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/60 flex items-center justify-between">
+                <p className="font-bold text-slate-900 text-sm">{route.name}</p>
+                <span className="text-xs font-semibold text-slate-500">{route.orders.length} stops</span>
+              </div>
+              <ul className="divide-y divide-slate-100">
+                {route.orders.map((o, i) => {
+                  const finished = DONE.includes(o.status);
+                  return (
+                    <li key={o.id}>
+                      <Link href={`/driver/route/${o.id}`} className={`flex items-center gap-3 px-5 py-4 active:bg-slate-50 ${finished ? "opacity-60" : ""}`}>
+                        <span
+                          className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0"
+                          style={{ background: finished ? statusStyle(o.status).hex : o.id === next?.id ? "#f97316" : "#4f46e5" }}
+                        >
+                          {o.status === "DELIVERED" ? "✓" : o.status === "FAILED" ? "✕" : (o.deliverySequence ?? i + 1)}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-semibold text-sm text-slate-900 truncate">{o.customerName}</p>
+                          <p className="text-xs text-slate-500 truncate">
+                            {o.deliveryAddress}, {o.postcode}
+                          </p>
+                          {o.services.length > 0 && <p className="text-[11px] text-violet-700 font-semibold mt-0.5">🔧 {o.services.map((s) => s.name).join(", ")}</p>}
+                        </div>
+                        <Icon d={ICON.arrowRight} className="w-4 h-4 text-slate-300" />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </>
       )}
     </div>
   );

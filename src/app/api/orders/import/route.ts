@@ -1,66 +1,136 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
-import { getSessionFromRequest, requireRole } from "@/lib/auth";
-import { generateTrackingNumber } from "@/lib/tracking";
+import { authorize } from "@/lib/auth";
+import { isValidTrackingNumber, parseServicesCell } from "@/lib/tracking";
+import { checkOrderAllowance, companyPrefixes, uniqueTrackingNumber } from "@/lib/company";
+import { geocodePostcodes, normalisePostcode } from "@/lib/geo";
+import { logEvents } from "@/lib/events";
+
+type Row = Record<string, string | undefined>;
+
+/** Accept the common ways people label columns in their spreadsheets. */
+const ALIASES: Record<string, string[]> = {
+  customerName: ["customername", "name", "customer", "fullname", "recipient"],
+  deliveryAddress: ["deliveryaddress", "address", "addressline1", "street"],
+  postcode: ["postcode", "postalcode", "zip", "post code"],
+  description: ["description", "item", "items", "product", "products"],
+  customerEmail: ["customeremail", "email"],
+  customerPhone: ["customerphone", "phone", "mobile", "telephone", "tel"],
+  sellingPrice: ["sellingprice", "price", "amount", "total", "value"],
+  notes: ["notes", "note", "comment", "comments", "instructions"],
+  services: ["services", "service", "extras"],
+  trackingNumber: ["trackingnumber", "tracking"],
+  externalRef: ["externalref", "reference", "ref", "ordernumber", "orderno", "orderid", "order"],
+  prefix: ["prefix"],
+  weight: ["weight", "weightkg"],
+};
+
+function pick(row: Row, field: string): string {
+  const keys = Object.keys(row);
+  for (const alias of ALIASES[field] || [field]) {
+    const k = keys.find((key) => key.toLowerCase().replace(/[^a-z0-9 ]/g, "").replace(/ /g, "") === alias.replace(/ /g, ""));
+    if (k && row[k] != null && String(row[k]).trim() !== "") return String(row[k]).trim();
+  }
+  return "";
+}
+
+function money(v: string): number | null {
+  if (!v) return null;
+  const n = parseFloat(v.replace(/[£,\s]/g, ""));
+  return isNaN(n) ? null : n;
+}
 
 /**
  * POST /api/orders/import
- * Bulk import orders from CSV data.
- * Expected JSON body: { orders: [ { customerName, deliveryAddress, postcode, ... } ] }
+ * Bulk import orders. Expected JSON body: { orders: [ { customerName, deliveryAddress, postcode, ... } ] }
+ * Optional columns: sellingPrice, services ("Fitting:30;Assembly:20"), notes, customerEmail, customerPhone.
  */
 export async function POST(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  const denied = requireRole(session, "ADMIN");
-  if (denied) return denied;
+  const auth = await authorize(req, "ADMIN");
+  if (auth instanceof Response) return auth;
+  const { companyId } = auth;
 
+  let rows: Row[];
   try {
-    const { orders: rows } = await req.json();
-
-    if (!Array.isArray(rows) || rows.length === 0) {
-      return NextResponse.json({ error: "No orders provided" }, { status: 400 });
-    }
-
-    if (rows.length > 500) {
-      return NextResponse.json({ error: "Maximum 500 orders per import" }, { status: 400 });
-    }
-
-    const created = [];
-    const errors = [];
-
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i];
-      if (!row.customerName || !row.deliveryAddress || !row.postcode) {
-        errors.push({ row: i + 1, error: "Missing required fields (customerName, deliveryAddress, postcode)" });
-        continue;
-      }
-
-      try {
-        const order = await prisma.order.create({
-          data: {
-            trackingNumber: row.trackingNumber || generateTrackingNumber(row.prefix || "DXP"),
-            customerName: row.customerName,
-            customerEmail: row.customerEmail || null,
-            customerPhone: row.customerPhone || null,
-            deliveryAddress: row.deliveryAddress,
-            postcode: row.postcode.toUpperCase(),
-            description: row.description || null,
-            weight: row.weight ? parseFloat(row.weight) : null,
-            notes: row.notes || null,
-          },
-        });
-        created.push(order);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Unknown error";
-        errors.push({ row: i + 1, error: msg });
-      }
-    }
-
-    return NextResponse.json({
-      imported: created.length,
-      failed: errors.length,
-      errors: errors.slice(0, 20), // Show first 20 errors
-    });
+    const body = await req.json();
+    rows = body.orders;
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return NextResponse.json({ error: "No orders provided" }, { status: 400 });
+  }
+  if (rows.length > 500) {
+    return NextResponse.json({ error: "Maximum 500 orders per import" }, { status: 400 });
+  }
+
+  const blocked = await checkOrderAllowance(companyId, rows.length);
+  if (blocked) return blocked;
+  const prefixes = await companyPrefixes(companyId);
+
+  // Look up every postcode in one go
+  const coords = await geocodePostcodes(rows.map((r) => pick(r, "postcode")).filter(Boolean));
+
+  const createdIds: string[] = [];
+  const errors: { row: number; error: string }[] = [];
+  let located = 0;
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const customerName = pick(row, "customerName");
+    const deliveryAddress = pick(row, "deliveryAddress");
+    const rawPostcode = pick(row, "postcode");
+
+    if (!customerName || !deliveryAddress || !rawPostcode) {
+      errors.push({ row: i + 2, error: "Missing customerName, deliveryAddress or postcode" });
+      continue;
+    }
+
+    const postcode = normalisePostcode(rawPostcode);
+    const ll = coords.get(postcode);
+    if (ll) located++;
+    const wantedPrefix = pick(row, "prefix").toUpperCase();
+    const prefix = prefixes.includes(wantedPrefix) ? wantedPrefix : prefixes[0];
+    const given = pick(row, "trackingNumber").toUpperCase();
+    const services = parseServicesCell(pick(row, "services"));
+    const weight = parseFloat(pick(row, "weight"));
+
+    try {
+      const order = await prisma.order.create({
+        data: {
+          trackingNumber: given && isValidTrackingNumber(given) ? given : await uniqueTrackingNumber(prefix),
+          companyId,
+          source: "csv",
+          externalRef: pick(row, "externalRef").slice(0, 100) || null,
+          customerName,
+          customerEmail: pick(row, "customerEmail") || null,
+          customerPhone: pick(row, "customerPhone") || null,
+          deliveryAddress,
+          postcode,
+          latitude: ll?.lat ?? null,
+          longitude: ll?.lng ?? null,
+          description: pick(row, "description") || null,
+          notes: pick(row, "notes") || null,
+          weight: isNaN(weight) ? null : weight,
+          sellingPrice: money(pick(row, "sellingPrice")),
+          services: services.length ? { create: services } : undefined,
+        },
+        select: { id: true },
+      });
+      createdIds.push(order.id);
+    } catch (err: unknown) {
+      const msg = err instanceof Error && err.message.includes("Unique constraint") ? "Tracking number already exists" : "Could not save row";
+      errors.push({ row: i + 2, error: msg });
+    }
+  }
+
+  await logEvents(createdIds, "PENDING", "Order received");
+
+  return NextResponse.json({
+    imported: createdIds.length,
+    failed: errors.length,
+    located,
+    errors: errors.slice(0, 20), // Show first 20 errors
+  });
 }

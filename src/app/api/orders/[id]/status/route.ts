@@ -1,55 +1,70 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
-import { getSessionFromRequest, requireRole } from "@/lib/auth";
+import { authorize } from "@/lib/auth";
+import { logEvent } from "@/lib/events";
+import { advanceRoute } from "@/lib/routes";
 import { z } from "zod";
 
 const updateStatusSchema = z.object({
   status: z.enum(["PENDING", "ASSIGNED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"]),
-  failureReason: z.string().optional(),
+  failureReason: z.string().max(300).optional(),
 });
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const session = await getSessionFromRequest(req);
-  const denied = requireRole(session, "DRIVER");
-  if (denied) return denied;
+const NOTES: Record<string, string> = {
+  IN_TRANSIT: "On the van and on its way",
+  OUT_FOR_DELIVERY: "Driver is heading to you now",
+  DELIVERED: "Delivered",
+};
 
-  const { id } = await params;
+export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
+  const auth = await authorize(req, "DRIVER");
+  if (auth instanceof Response) return auth;
+  const { session, companyId, isAdmin } = auth;
+
+  const { id } = params;
 
   try {
     const body = await req.json();
     const { status, failureReason } = updateStatusSchema.parse(body);
 
-    const order = await prisma.order.findUnique({ where: { id } });
+    const order = await prisma.order.findFirst({ where: { id, companyId } });
     if (!order) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
     // Drivers can only update their own orders
-    if (session!.role === "DRIVER" && order.driverId !== session!.userId) {
+    if (!isAdmin && order.driverId !== session.userId) {
       return NextResponse.json({ error: "Not your order" }, { status: 403 });
     }
 
     const updateData: Record<string, unknown> = { status };
-    if (status === "DELIVERED") {
-      updateData.deliveredAt = new Date();
-    }
-    if (status === "FAILED" && failureReason) {
-      updateData.failureReason = failureReason;
+    if (status === "DELIVERED") updateData.deliveredAt = new Date();
+    if (status === "OUT_FOR_DELIVERY") updateData.outForDeliveryAt = new Date();
+    if (status === "FAILED") updateData.failureReason = failureReason || "Delivery attempt failed";
+
+    const updated = await prisma.order.update({ where: { id }, data: updateData });
+
+    if (order.status !== status) {
+      await logEvent(id, status, status === "FAILED" ? (failureReason || "Delivery attempt failed") : NOTES[status]);
     }
 
-    const updated = await prisma.order.update({
-      where: { id },
-      data: updateData,
-    });
+    // Starting any stop starts the route; finishing the last stop completes it
+    if (order.routeId) {
+      if (["IN_TRANSIT", "OUT_FOR_DELIVERY"].includes(status)) {
+        await prisma.route.updateMany({
+          where: { id: order.routeId, startedAt: null },
+          data: { startedAt: new Date() },
+        });
+      }
+      if (["DELIVERED", "FAILED"].includes(status)) await advanceRoute(order.routeId);
+    }
 
     return NextResponse.json({ order: updated });
   } catch (err) {
     if (err instanceof z.ZodError) {
       return NextResponse.json({ error: "Invalid input" }, { status: 400 });
     }
+    console.error("Status update error:", err);
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }

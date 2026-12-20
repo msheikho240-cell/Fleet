@@ -1,93 +1,213 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import dynamic from "next/dynamic";
+import { formatDuration, kmToMiles } from "@/lib/route-math";
+import { localDateKey } from "@/lib/dates";
+import { formatMoney, STATUS_LABELS, statusStyle } from "@/lib/tracking";
+import { api, btnDanger, btnSecondary, EmptyState, ICON, Icon, PageHeader, PageLoader } from "@/components/ui/kit";
+import { toast } from "@/components/ui/Toast";
+import type { MapLine, MapMarker } from "@/components/map/LiveMap";
 
-interface Route {
+const LiveMap = dynamic(() => import("@/components/map/LiveMap"), { ssr: false });
+
+interface RouteRow {
   id: string;
   name: string;
   date: string;
-  driver: { name: string };
-  vehicle: { registration: string; make: string; model: string } | null;
-  orders: { id: string; status: string; customerName: string; postcode: string }[];
+  distanceKm: number | null;
+  estimatedMinutes: number | null;
   startedAt: string | null;
   completedAt: string | null;
+  driver: { id: string; name: string };
+  vehicle: { registration: string; make: string; model: string } | null;
+  orders: {
+    id: string;
+    trackingNumber: string;
+    status: string;
+    customerName: string;
+    postcode: string;
+    deliverySequence: number | null;
+    sellingPrice: number | null;
+    latitude: number | null;
+    longitude: number | null;
+    services: { name: string; price: number }[];
+  }[];
+}
+
+function RouteMap({ route, depot }: { route: RouteRow; depot: { lat: number; lng: number } | null }) {
+  const { markers, lines } = useMemo(() => {
+    const markers: MapMarker[] = [];
+    const pts: [number, number][] = [];
+    if (depot) {
+      markers.push({ id: "depot", lat: depot.lat, lng: depot.lng, kind: "depot", title: "Depot" });
+      pts.push([depot.lat, depot.lng]);
+    }
+    route.orders.forEach((o, i) => {
+      if (o.latitude == null || o.longitude == null) return;
+      pts.push([o.latitude, o.longitude]);
+      markers.push({
+        id: o.id,
+        lat: o.latitude,
+        lng: o.longitude,
+        label: String(o.deliverySequence ?? i + 1),
+        color: statusStyle(o.status).hex === "#94a3b8" ? "#4f46e5" : statusStyle(o.status).hex,
+        title: `${o.deliverySequence ?? i + 1}. ${o.customerName}`,
+        subtitle: `${o.postcode} · ${STATUS_LABELS[o.status]}`,
+      });
+    });
+    return { markers, lines: [{ id: route.id, points: pts, color: "#4f46e5" }] as MapLine[] };
+  }, [route, depot]);
+  return <LiveMap markers={markers} lines={lines} scrollZoom={false} className="h-72 rounded-xl border border-slate-200 mt-4" />;
 }
 
 export default function RoutesPage() {
-  const [routes, setRoutes] = useState<Route[]>([]);
+  const [routes, setRoutes] = useState<RouteRow[]>([]);
+  const [depot, setDepot] = useState<{ lat: number; lng: number } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [date, setDate] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    api<{ routes: RouteRow[]; depot: { lat: number; lng: number } | null }>(`/api/routes${date ? `?date=${date}` : ""}`)
+      .then((d) => {
+        setRoutes(d.routes);
+        setDepot(d.depot);
+      })
+      .catch((e) => toast(e.message, "error"))
+      .finally(() => setLoading(false));
+  }, [date]);
 
   useEffect(() => {
-    fetch("/api/routes")
-      .then((r) => r.json())
-      .then((d) => { setRoutes(d.routes || []); setLoading(false); });
-  }, []);
+    load();
+  }, [load]);
+
+  const remove = async (id: string) => {
+    if (confirm !== id) return setConfirm(id);
+    try {
+      const res = await api<{ returnedToPending: number }>(`/api/routes/${id}`, { method: "DELETE" });
+      toast(`Route cancelled · ${res.returnedToPending} orders back to Pending`);
+      setConfirm(null);
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+    }
+  };
 
   return (
-    <div className="p-6 lg:p-8 animate-fade-in">
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-slate-900">Routes</h1>
-        <p className="text-slate-500 text-sm mt-0.5">View all delivery routes and their progress</p>
-      </div>
-
-      {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <svg className="animate-spin w-8 h-8 text-brand-500" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-          </svg>
-        </div>
-      ) : routes.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-16 text-center shadow-card">
-          <div className="w-16 h-16 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <svg className="w-8 h-8 text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498l4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 00-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0z" />
-            </svg>
+    <div className="p-4 sm:p-6 lg:p-8 animate-fade-in">
+      <PageHeader
+        title="Routes"
+        subtitle="Every planned van run, its progress and the driver's manifest"
+        actions={
+          <div className="flex gap-2">
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-sm shadow-card focus:ring-2 focus:ring-brand-500 outline-none"
+            />
+            {date ? (
+              <button onClick={() => setDate("")} className={btnSecondary}>
+                All dates
+              </button>
+            ) : (
+              <button onClick={() => setDate(localDateKey())} className={btnSecondary}>
+                Today
+              </button>
+            )}
           </div>
-          <p className="text-slate-500 font-medium mb-1">No routes yet</p>
-          <p className="text-slate-400 text-sm">Go to Dispatch, select orders, and create a route.</p>
-        </div>
+        }
+      />
+
+      {loading && routes.length === 0 ? (
+        <PageLoader />
+      ) : routes.length === 0 ? (
+        <EmptyState
+          icon={ICON.map}
+          title={date ? "No routes on this day" : "No routes yet"}
+          text="In Dispatch, tick the orders for a van, press Plan route, and optimise."
+          action={
+            <Link href="/admin/dispatch" className="text-brand-600 font-semibold text-sm hover:underline">
+              Go to Dispatch →
+            </Link>
+          }
+        />
       ) : (
         <div className="grid gap-4">
           {routes.map((route) => {
             const delivered = route.orders.filter((o) => o.status === "DELIVERED").length;
-            const progress = route.orders.length ? Math.round((delivered / route.orders.length) * 100) : 0;
+            const failed = route.orders.filter((o) => o.status === "FAILED").length;
+            const total = route.orders.length;
+            const progress = total ? Math.round(((delivered + failed) / total) * 100) : 0;
+            const value = route.orders.reduce((s, o) => s + (o.sellingPrice || 0) + o.services.reduce((a, x) => a + x.price, 0), 0);
+            const state = route.completedAt ? "Completed" : route.startedAt ? "On the road" : "Planned";
             return (
-              <div key={route.id} className="bg-white rounded-2xl border border-slate-200 p-6 shadow-card hover:shadow-card-hover transition-all">
-                <div className="flex justify-between items-start mb-4">
+              <div key={route.id} className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-card">
+                <div className="flex flex-col sm:flex-row justify-between items-start gap-3 mb-4">
                   <div>
-                    <h3 className="font-bold text-slate-900">{route.name}</h3>
-                    <p className="text-sm text-slate-500">
-                      {new Date(route.date).toLocaleDateString("en-GB")} &middot; {route.driver.name}
-                      {route.vehicle && ` \u2022 ${route.vehicle.registration}`}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-bold text-slate-900">{route.name}</h3>
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${
+                          state === "Completed" ? "bg-emerald-50 text-emerald-700" : state === "On the road" ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        {state}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-500 mt-0.5">
+                      {new Date(route.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} · {route.driver.name}
+                      {route.vehicle && ` · ${route.vehicle.registration}`}
+                      {route.distanceKm != null && ` · ${kmToMiles(route.distanceKm).toFixed(0)} mi`}
+                      {route.estimatedMinutes != null && ` · ~${formatDuration(route.estimatedMinutes)}`}
+                      {value > 0 && ` · ${formatMoney(value)}`}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-slate-700">{delivered}/{route.orders.length}</span>
-                    <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${progress === 100 ? "bg-emerald-50 text-emerald-700 border border-emerald-100" : "bg-brand-50 text-brand-700 border border-brand-100"}`}>
+                    <span className="text-sm font-bold text-slate-700 tabular-nums">
+                      {delivered + failed}/{total}
+                    </span>
+                    <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${progress === 100 ? "bg-emerald-50 text-emerald-700 border-emerald-100" : "bg-brand-50 text-brand-700 border-brand-100"}`}>
                       {progress}%
                     </span>
                   </div>
                 </div>
-                <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden mb-4">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${progress === 100 ? "bg-gradient-to-r from-emerald-500 to-emerald-600" : "bg-gradient-to-r from-brand-500 to-brand-600"}`}
-                    style={{ width: `${progress}%` }}
-                  />
+
+                <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden mb-4 flex gap-[2px]">
+                  <div className="h-full bg-emerald-500" style={{ width: `${(delivered / Math.max(1, total)) * 100}%` }} />
+                  {failed > 0 && <div className="h-full bg-red-500" style={{ width: `${(failed / Math.max(1, total)) * 100}%` }} />}
                 </div>
+
                 <div className="flex flex-wrap gap-2">
-                  {route.orders.map((o) => (
-                    <span
-                      key={o.id}
-                      className={`text-xs px-2.5 py-1 rounded-lg font-medium ${
-                        o.status === "DELIVERED"
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-100"
-                          : "bg-slate-50 text-slate-600 border border-slate-100"
-                      }`}
-                    >
-                      {o.customerName} ({o.postcode})
-                    </span>
-                  ))}
+                  {route.orders.map((o, i) => {
+                    const s = statusStyle(o.status);
+                    return (
+                      <span key={o.id} className={`text-xs px-2.5 py-1 rounded-lg font-medium border ${s.bg} ${s.text} border-transparent`} title={STATUS_LABELS[o.status]}>
+                        <b>{o.deliverySequence ?? i + 1}.</b> {o.customerName} ({o.postcode})
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {open === route.id && <RouteMap route={route} depot={depot} />}
+
+                <div className="flex flex-wrap gap-2 mt-4 pt-4 border-t border-slate-100">
+                  <button onClick={() => setOpen(open === route.id ? null : route.id)} className={btnSecondary}>
+                    <Icon d={ICON.map} className="w-4 h-4" /> {open === route.id ? "Hide map" : "Show map"}
+                  </button>
+                  <Link href={`/admin/routes/${route.id}/print`} target="_blank" className={btnSecondary}>
+                    <Icon d={ICON.printer} className="w-4 h-4" /> Print manifest
+                  </Link>
+                  {!route.completedAt && (
+                    <button onClick={() => remove(route.id)} className={btnDanger}>
+                      <Icon d={ICON.trash} className="w-4 h-4" />
+                      {confirm === route.id ? "Tap again to cancel route" : "Cancel route"}
+                    </button>
+                  )}
                 </div>
               </div>
             );

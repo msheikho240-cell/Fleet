@@ -1,0 +1,123 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { formatMoney, STATUS_LABELS } from "@/lib/tracking";
+import { formatDuration, kmToMiles } from "@/lib/route-math";
+import { api, btnPrimary, ICON, Icon, PageLoader } from "@/components/ui/kit";
+
+interface Data {
+  route: {
+    id: string;
+    name: string;
+    date: string;
+    distanceKm: number | null;
+    estimatedMinutes: number | null;
+    driver: { name: string; phone: string | null };
+    vehicle: { registration: string; make: string; model: string } | null;
+    orders: {
+      id: string;
+      trackingNumber: string;
+      status: string;
+      customerName: string;
+      customerPhone: string | null;
+      deliveryAddress: string;
+      postcode: string;
+      description: string | null;
+      notes: string | null;
+      deliverySequence: number | null;
+      sellingPrice: number | null;
+      services: { name: string; price: number }[];
+    }[];
+  };
+  depotPostcode: string;
+  company: { name: string; phone: string | null } | null;
+}
+
+/** Printable driver sheet: one row per stop with a box for the customer's signature. */
+export default function PrintManifest({ params }: { params: { id: string } }) {
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api<Data>(`/api/routes/${params.id}`)
+      .then(setData)
+      .catch((e) => setError(e.message));
+  }, [params.id]);
+
+  if (error) return <div className="p-8 text-red-600">{error}</div>;
+  if (!data) return <PageLoader />;
+  const { route } = data;
+  const services = route.orders.reduce((s, o) => s + o.services.length, 0);
+
+  return (
+    <div className="bg-white min-h-screen p-6 sm:p-10 max-w-4xl mx-auto text-slate-900">
+      <div className="no-print flex justify-end mb-6">
+        <button onClick={() => window.print()} className={btnPrimary}>
+          <Icon d={ICON.printer} className="w-4 h-4" /> Print
+        </button>
+      </div>
+
+      <header className="flex justify-between items-start border-b-2 border-slate-900 pb-4 mb-6">
+        <div>
+          <p className="text-xs uppercase tracking-widest text-slate-500">{data.company?.name || "Delivery"} · Driver manifest</p>
+          <h1 className="text-2xl font-bold">{route.name}</h1>
+          <p className="text-sm text-slate-600">
+            {new Date(route.date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+          </p>
+        </div>
+        <div className="text-right text-sm">
+          <p>
+            <b>Driver:</b> {route.driver.name}
+          </p>
+          {route.vehicle && (
+            <p>
+              <b>Van:</b> {route.vehicle.registration} ({route.vehicle.make} {route.vehicle.model})
+            </p>
+          )}
+          <p>
+            <b>Start:</b> {data.depotPostcode || "Depot"}
+          </p>
+          <p>
+            {route.orders.length} stops · {services} services
+            {route.distanceKm != null && ` · ${kmToMiles(route.distanceKm).toFixed(0)} mi`}
+            {route.estimatedMinutes != null && ` · ~${formatDuration(route.estimatedMinutes)}`}
+          </p>
+        </div>
+      </header>
+
+      <ol className="space-y-0">
+        {route.orders.map((o, i) => (
+          <li key={o.id} className="print-break grid grid-cols-[40px_1fr_180px] gap-4 py-4 border-b border-slate-300">
+            <div className="text-2xl font-bold">{o.deliverySequence ?? i + 1}</div>
+            <div className="text-sm">
+              <p className="font-bold text-base">
+                {o.customerName} <span className="font-mono text-xs font-normal text-slate-500">{o.trackingNumber}</span>
+              </p>
+              <p>
+                {o.deliveryAddress}, <b>{o.postcode}</b>
+              </p>
+              {o.customerPhone && <p>☎ {o.customerPhone}</p>}
+              {o.description && <p className="mt-1">📦 {o.description}</p>}
+              {o.services.length > 0 && <p className="mt-1 font-semibold">🔧 {o.services.map((s) => s.name).join(", ")}</p>}
+              {o.notes && <p className="mt-1 italic">Note: {o.notes}</p>}
+              <p className="text-xs text-slate-500 mt-1">
+                {o.sellingPrice != null ? `Value ${formatMoney(o.sellingPrice)} · ` : ""}
+                {STATUS_LABELS[o.status]}
+              </p>
+            </div>
+            <div className="text-[10px] text-slate-500">
+              <div className="border border-slate-400 h-14 rounded mb-1" />
+              Signature
+              <div className="border-b border-slate-400 h-5 mt-2" />
+              Print name / time
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <footer className="mt-6 text-xs text-slate-500">
+        Printed {new Date().toLocaleString("en-GB")} {data.company?.phone ? `· Office ${data.company.phone}` : ""}
+      </footer>
+    </div>
+  );
+}

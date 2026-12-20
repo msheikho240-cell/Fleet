@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import prisma from "@/lib/db";
-import { createToken } from "@/lib/auth";
+import { createToken, SESSION_COOKIE } from "@/lib/auth";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -14,7 +14,10 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { email, password } = loginSchema.parse(body);
 
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findFirst({
+      where: { email: { equals: email.trim(), mode: "insensitive" } },
+      include: { company: { select: { status: true } } },
+    });
     if (!user || !user.active) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
     }
@@ -24,24 +27,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
     }
 
+    // A paused company can't sign in (the platform owner always can)
+    if (user.role !== "SUPER_ADMIN" && user.company?.status === "SUSPENDED") {
+      return NextResponse.json({ error: "This account is paused. Please contact support." }, { status: 403 });
+    }
+
     const token = await createToken({
       userId: user.id,
       email: user.email,
       name: user.name,
       role: user.role,
+      companyId: user.companyId,
     });
 
     const res = NextResponse.json({
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, companyId: user.companyId },
     });
 
-    res.cookies.set("token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 60 * 60 * 12, // 12 hours
-      path: "/",
-    });
+    res.cookies.set("token", token, SESSION_COOKIE);
 
     return res;
   } catch (err) {

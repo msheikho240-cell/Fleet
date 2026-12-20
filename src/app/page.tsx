@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { PAID_PLANS, PLANS, TRIAL_DAYS } from "@/lib/plans";
 
 const APP = process.env.NEXT_PUBLIC_APP_NAME || "FleetDash";
 
@@ -209,12 +210,15 @@ export default function HomePage() {
               </div>
               <span className="text-xl font-bold bg-gradient-to-r from-slate-900 to-slate-600 bg-clip-text text-transparent">{APP}</span>
             </div>
-            <div className="flex items-center gap-8">
-              <a href="#services" className="text-slate-500 hover:text-slate-900 text-sm font-medium transition-colors">Services</a>
-              <a href="#track" className="text-slate-500 hover:text-slate-900 text-sm font-medium transition-colors">Track</a>
-              <a href="#faq" className="text-slate-500 hover:text-slate-900 text-sm font-medium transition-colors">FAQ</a>
-              <Link href="/login" className="bg-slate-900 text-white px-5 py-2 rounded-xl text-sm font-semibold hover:bg-slate-800 transition-all hover:shadow-lg">
+            <div className="flex items-center gap-3 sm:gap-8">
+              <a href="#services" className="hidden md:inline text-slate-500 hover:text-slate-900 text-sm font-medium transition-colors">Services</a>
+              <a href="#track" className="hidden md:inline text-slate-500 hover:text-slate-900 text-sm font-medium transition-colors">Track</a>
+              <a href="#pricing" className="hidden md:inline text-slate-500 hover:text-slate-900 text-sm font-medium transition-colors">For businesses</a>
+              <Link href="/login" className="text-slate-700 hover:text-slate-900 text-sm font-semibold">
                 Log In
+              </Link>
+              <Link href="/signup" className="bg-slate-900 text-white px-4 sm:px-5 py-2 rounded-xl text-sm font-semibold hover:bg-slate-800 transition-all hover:shadow-lg whitespace-nowrap">
+                Free trial
               </Link>
             </div>
           </div>
@@ -371,6 +375,53 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* Pricing — for businesses */}
+      <section id="pricing" className="py-20 bg-gradient-to-b from-slate-50 to-white">
+        <div className="max-w-6xl mx-auto px-6">
+          <div className="text-center mb-14">
+            <span className="inline-block text-xs font-bold uppercase tracking-widest text-brand-600 bg-brand-50 px-3 py-1 rounded-full mb-4">For delivery businesses</span>
+            <h2 className="text-3xl lg:text-4xl font-bold text-slate-900 mb-3">Run your own deliveries on {APP}</h2>
+            <p className="text-slate-500 text-lg max-w-2xl mx-auto">
+              Route optimisation, a driver app, live customer tracking and an API for your shop — try everything free for {TRIAL_DAYS} days.
+            </p>
+          </div>
+          <div className="grid md:grid-cols-3 gap-6">
+            {PAID_PLANS.map((id) => {
+              const p = PLANS[id];
+              const popular = id === "PRO";
+              return (
+                <div key={id} className={`relative bg-white rounded-2xl p-8 border flex flex-col ${popular ? "border-brand-300 shadow-xl ring-4 ring-brand-50 md:-translate-y-2" : "border-slate-200 shadow-card"}`}>
+                  {popular && <span className="absolute -top-3 left-8 bg-brand-600 text-white text-xs font-bold px-3 py-1 rounded-full">Most popular</span>}
+                  <h3 className="text-lg font-bold text-slate-900">{p.name}</h3>
+                  <p className="text-sm text-slate-500">{p.tagline}</p>
+                  <p className="mt-6">
+                    <span className="text-4xl font-extrabold text-slate-900">£{p.price}</span>
+                    <span className="text-slate-500"> /month</span>
+                  </p>
+                  <ul className="mt-6 space-y-3 text-sm text-slate-600 flex-1">
+                    {p.features.map((f) => (
+                      <li key={f} className="flex gap-2.5">
+                        <svg className="w-5 h-5 text-emerald-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                        </svg>
+                        {f}
+                      </li>
+                    ))}
+                  </ul>
+                  <Link
+                    href="/signup"
+                    className={`mt-8 text-center py-3 rounded-xl font-semibold transition-all ${popular ? "bg-gradient-to-r from-brand-600 to-brand-700 text-white hover:from-brand-700 hover:to-brand-800" : "bg-slate-100 text-slate-800 hover:bg-slate-200"}`}
+                  >
+                    Start free trial
+                  </Link>
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-center text-sm text-slate-400 mt-8">No card needed for the trial · prices exclude VAT · cancel any time</p>
+        </div>
+      </section>
+
       {/* FAQ */}
       <section id="faq" className="py-20 bg-white">
         <div className="max-w-3xl mx-auto px-6">
@@ -380,9 +431,10 @@ export default function HomePage() {
           </div>
           <div className="space-y-3">
             {[
-              { q: "How do I track my delivery?", a: "Enter your tracking number (starts with DXP or FH) and your delivery postcode in the tracking form above." },
+              { q: "How do I track my delivery?", a: "Enter the tracking number from your confirmation (for example DXP-12345678) and your delivery postcode in the tracking form above. On delivery day you'll see how many stops are before yours and an arrival window." },
               { q: "What areas do you cover?", a: "We deliver across the UK, with focused coverage in the South East and Midlands regions." },
-              { q: "How do I see proof of delivery?", a: "Once delivered, the photo proof is available via the tracking page. Enter your tracking number and postcode to view." },
+              { q: "How do I see proof of delivery?", a: "Once delivered, the photo and signature are shown on the tracking page. Enter your tracking number and postcode to view them." },
+              { q: "Can my business use this for our own deliveries?", a: `Yes — start a ${TRIAL_DAYS}-day free trial, add your drivers and vans, and connect your shop through the API. Plans start at £${PLANS.STARTER.price} a month.` },
               { q: "What if delivery fails?", a: "We will leave a card and attempt redelivery on the next business day. Contact us for special arrangements." },
             ].map((faq, i) => (
               <details key={i} className="group bg-slate-50 rounded-xl border border-slate-100 hover:border-brand-200 transition-colors">

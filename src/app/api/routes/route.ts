@@ -1,50 +1,47 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/db";
-import { getSessionFromRequest, requireRole } from "@/lib/auth";
+import { authorize } from "@/lib/auth";
+import { dayRange, parseLocalDate } from "@/lib/dates";
+import { ensureOrderCoordinates } from "@/lib/geo";
+import { routeStats, serviceMinutes } from "@/lib/route-math";
+import { logEvents } from "@/lib/events";
+import { ROUTE_ORDER_SELECT } from "@/lib/routes";
+import { checkActive, getCompanyDepot } from "@/lib/company";
 import { z } from "zod";
 
 export async function GET(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  const denied = requireRole(session, "DRIVER");
-  if (denied) return denied;
+  const auth = await authorize(req, "DRIVER");
+  if (auth instanceof Response) return auth;
+  const { session, companyId, isAdmin } = auth;
 
   const { searchParams } = new URL(req.url);
   const date = searchParams.get("date");
 
-  const where: Record<string, unknown> = {};
+  const where: Prisma.RouteWhereInput = { companyId };
   if (date) {
-    const d = new Date(date);
-    const start = new Date(d.setHours(0, 0, 0, 0));
-    const end = new Date(d.setHours(23, 59, 59, 999));
+    const { start, end } = dayRange(date);
     where.date = { gte: start, lte: end };
   }
-  if (session!.role === "DRIVER") {
-    where.driverId = session!.userId;
+  if (!isAdmin) {
+    where.driverId = session.userId;
   }
 
-  const routes = await prisma.route.findMany({
-    where,
-    include: {
-      driver: { select: { name: true } },
-      vehicle: { select: { registration: true, make: true, model: true } },
-      orders: {
-        select: {
-          id: true,
-          status: true,
-          customerName: true,
-          postcode: true,
-          deliveryAddress: true,
-          deliverySequence: true,
-          sellingPrice: true,
-          services: { select: { name: true, price: true } },
-        },
-        orderBy: { deliverySequence: "asc" },
+  const [routes, { depot, postcode }] = await Promise.all([
+    prisma.route.findMany({
+      where,
+      include: {
+        driver: { select: { id: true, name: true, lastLat: true, lastLng: true, lastLocationAt: true } },
+        vehicle: { select: { registration: true, make: true, model: true } },
+        orders: { select: ROUTE_ORDER_SELECT, orderBy: { deliverySequence: "asc" } },
       },
-    },
-    orderBy: { date: "desc" },
-  });
+      orderBy: { date: "desc" },
+      take: 200,
+    }),
+    getCompanyDepot(companyId),
+  ]);
 
-  return NextResponse.json({ routes });
+  return NextResponse.json({ routes, depot, depotPostcode: postcode });
 }
 
 const orderSequenceSchema = z.object({
@@ -62,61 +59,93 @@ const createRouteSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const session = await getSessionFromRequest(req);
-  const denied = requireRole(session, "ADMIN");
-  if (denied) return denied;
+  const auth = await authorize(req, "ADMIN");
+  if (auth instanceof Response) return auth;
+  const { companyId } = auth;
 
   try {
     const body = await req.json();
     const data = createRouteSchema.parse(body);
 
-    const route = await prisma.route.create({
-      data: {
-        name: data.name,
-        date: new Date(data.date),
-        driverId: data.driverId,
-        vehicleId: data.vehicleId,
-      },
+    const blocked = await checkActive(companyId);
+    if (blocked) return blocked;
+
+    const sequence =
+      data.orderSequence && data.orderSequence.length > 0
+        ? [...data.orderSequence].sort((a, b) => a.deliverySequence - b.deliverySequence)
+        : (data.orderIds || []).map((id, index) => ({ id, deliverySequence: index + 1 }));
+
+    if (sequence.length === 0) {
+      return NextResponse.json({ error: "Pick at least one order" }, { status: 400 });
+    }
+
+    const [driver, vehicle] = await Promise.all([
+      prisma.user.findFirst({ where: { id: data.driverId, role: "DRIVER", companyId, active: true } }),
+      data.vehicleId ? prisma.vehicle.findFirst({ where: { id: data.vehicleId, companyId } }) : Promise.resolve(null),
+    ]);
+    if (!driver) return NextResponse.json({ error: "Driver not found" }, { status: 400 });
+    if (data.vehicleId && !vehicle) return NextResponse.json({ error: "Vehicle not found" }, { status: 400 });
+
+    // Every stop must belong to this company
+    const ids = sequence.map((s) => s.id);
+    const owned = await prisma.order.count({ where: { id: { in: ids }, companyId } });
+    if (owned !== ids.length) return NextResponse.json({ error: "Some orders were not found" }, { status: 400 });
+
+    // Make sure every stop has coordinates, then work out the planned distance/time
+    await ensureOrderCoordinates(ids);
+    const [orders, { depot }] = await Promise.all([
+      prisma.order.findMany({
+        where: { id: { in: ids }, companyId },
+        select: { id: true, latitude: true, longitude: true, services: { select: { name: true } } },
+      }),
+      getCompanyDepot(companyId),
+    ]);
+    const byId = new Map(orders.map((o) => [o.id, o]));
+    const stats = routeStats(
+      depot,
+      sequence.map((s) => {
+        const o = byId.get(s.id);
+        if (!o || o.latitude == null || o.longitude == null) return null;
+        return { id: o.id, lat: o.latitude, lng: o.longitude, extraMinutes: serviceMinutes(o.services) };
+      })
+    );
+
+    const route = await prisma.$transaction(async (tx) => {
+      const r = await tx.route.create({
+        data: {
+          name: data.name,
+          date: parseLocalDate(data.date),
+          companyId,
+          driverId: driver.id,
+          vehicleId: vehicle?.id,
+          distanceKm: stats.located ? Math.round(stats.distanceKm * 10) / 10 : null,
+          estimatedMinutes: stats.located ? Math.round(stats.totalMinutes) : null,
+        },
+      });
+      for (const item of sequence) {
+        await tx.order.update({
+          where: { id: item.id },
+          data: {
+            routeId: r.id,
+            driverId: driver.id,
+            status: "ASSIGNED",
+            deliverySequence: item.deliverySequence,
+            failureReason: null,
+            outForDeliveryAt: null,
+          },
+        });
+      }
+      return r;
     });
 
-    // Assign orders with sequence
-    if (data.orderSequence && data.orderSequence.length > 0) {
-      // Update each order with its sequence position
-      await Promise.all(
-        data.orderSequence.map((item) =>
-          prisma.order.update({
-            where: { id: item.id },
-            data: {
-              routeId: route.id,
-              driverId: data.driverId,
-              status: "ASSIGNED",
-              deliverySequence: item.deliverySequence,
-            },
-          })
-        )
-      );
-    } else if (data.orderIds && data.orderIds.length > 0) {
-      // Fallback: assign with auto-sequence
-      await Promise.all(
-        data.orderIds.map((id, index) =>
-          prisma.order.update({
-            where: { id },
-            data: {
-              routeId: route.id,
-              driverId: data.driverId,
-              status: "ASSIGNED",
-              deliverySequence: index + 1,
-            },
-          })
-        )
-      );
-    }
+    await logEvents(ids, "ASSIGNED", `Booked onto a delivery route with ${driver.name.split(" ")[0]}`);
 
     return NextResponse.json({ route }, { status: 201 });
   } catch (err) {
     if (err instanceof z.ZodError) {
       return NextResponse.json({ error: "Invalid input", details: err.errors }, { status: 400 });
     }
+    console.error("Create route error:", err);
     return NextResponse.json({ error: "Server error" }, { status: 500 });
   }
 }

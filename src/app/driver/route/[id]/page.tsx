@@ -1,7 +1,14 @@
 "use client";
 
-import { useState, useEffect, use } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { FAILURE_REASONS, formatMoney, trackingUrl } from "@/lib/tracking";
+import { api, ICON, Icon, PageLoader, Spinner, StatusBadge } from "@/components/ui/kit";
+import { toast } from "@/components/ui/Toast";
+import SignaturePad, { type SignaturePadHandle } from "@/components/ui/SignaturePad";
+import { appleMapsLink, googleMapsLink, smsLink, wazeLink } from "@/components/driver/nav-links";
+import { useLocationSharing } from "@/components/driver/useLocationSharing";
 
 interface Order {
   id: string;
@@ -13,168 +20,360 @@ interface Order {
   postcode: string;
   description: string | null;
   notes: string | null;
+  sellingPrice: number | null;
+  deliverySequence: number | null;
+  latitude: number | null;
+  longitude: number | null;
   proofPhoto: string | null;
+  proofSignature: string | null;
+  recipientName: string | null;
+  failureReason: string | null;
+  services: { id: string; name: string; price: number; notes: string | null }[];
+  route: { id: string; name: string; orders: { id: string; deliverySequence: number | null; status: string }[] } | null;
 }
 
-export default function OrderDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+/** Shrink phone photos (often 4–8 MB) before uploading on mobile data. */
+async function compressImage(file: File): Promise<Blob> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/jpeg", 0.82));
+    return blob && blob.size < file.size ? blob : file;
+  } catch {
+    return file;
+  }
+}
+
+export default function StopPage({ params }: { params: { id: string } }) {
+  const { id } = params;
   const router = useRouter();
   const [order, setOrder] = useState<Order | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [updating, setUpdating] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [failureReason, setFailureReason] = useState("");
-  const [showFail, setShowFail] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<"view" | "deliver" | "fail">("view");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [recipient, setRecipient] = useState("");
+  const [hasSignature, setHasSignature] = useState(false);
+  const [reason, setReason] = useState("");
+  const [reasonNote, setReasonNote] = useState("");
+  const [navOpen, setNavOpen] = useState(false);
+  const sig = useRef<SignaturePadHandle>(null);
+  useLocationSharing(true);
 
-  useEffect(() => {
-    // Fetch single order using the orders list endpoint and find by id
-    fetch(`/api/orders`)
-      .then((r) => r.json())
-      .then((d) => {
-        const found = (d.orders || []).find((o: Order) => o.id === id);
-        setOrder(found || null);
-        setLoading(false);
-      });
+  const load = useCallback(() => {
+    api<{ order: Order }>(`/api/orders/${id}`)
+      .then((d) => setOrder(d.order))
+      .catch((e) => setError(e.message));
   }, [id]);
 
-  const updateStatus = async (status: string) => {
-    setUpdating(true);
-    const body: Record<string, string> = { status };
-    if (status === "FAILED") body.failureReason = failureReason;
+  useEffect(load, [load]);
+  useEffect(() => () => {
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+  }, [photoUrl]);
 
-    await fetch(`/api/orders/${id}/status`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
+  if (error) return <div className="p-6 text-red-600">{error}</div>;
+  if (!order) return <PageLoader />;
 
-    // Refresh
-    const res = await fetch(`/api/orders`);
-    const data = await res.json();
-    const found = (data.orders || []).find((o: Order) => o.id === id);
-    setOrder(found || null);
-    setUpdating(false);
-    setShowFail(false);
+  const active = !["DELIVERED", "FAILED"].includes(order.status);
+  const place = { lat: order.latitude, lng: order.longitude, address: order.deliveryAddress, postcode: order.postcode };
+  const total = (order.sellingPrice || 0) + order.services.reduce((s, x) => s + x.price, 0);
+  const stopsOnRoute = order.route?.orders.length || 0;
+  const nextStop = order.route?.orders.find((o) => o.id !== order.id && !["DELIVERED", "FAILED"].includes(o.status));
+
+  const setStatus = async (status: string, failureReason?: string) => {
+    setBusy(true);
+    try {
+      await api(`/api/orders/${id}/status`, { method: "PATCH", json: { status, failureReason } });
+      return true;
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not update", "error");
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const uploadProof = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-
-    const formData = new FormData();
-    formData.append("photo", file);
-
-    await fetch(`/api/orders/${id}/proof`, {
-      method: "POST",
-      body: formData,
-    });
-
-    // Refresh
-    const res = await fetch(`/api/orders`);
-    const data = await res.json();
-    const found = (data.orders || []).find((o: Order) => o.id === id);
-    setOrder(found || null);
-    setUploading(false);
+  const goNext = () => {
+    if (nextStop) router.replace(`/driver/route/${nextStop.id}`);
+    else router.replace("/driver/dashboard");
   };
 
-  if (loading) return <div className="p-8 text-gray-400">Loading...</div>;
-  if (!order) return <div className="p-8 text-gray-400">Order not found</div>;
+  const onPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setPhoto(f);
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    setPhotoUrl(URL.createObjectURL(f));
+  };
 
-  const isActive = !["DELIVERED", "FAILED"].includes(order.status);
+  const complete = async () => {
+    const signature = sig.current?.toDataURL() || null;
+    if (!photo && !signature) {
+      toast("Take a photo or get a signature first", "error");
+      return;
+    }
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      if (photo) {
+        const blob = await compressImage(photo);
+        fd.append("photo", blob, blob === photo ? photo.name : "proof.jpg");
+      }
+      if (signature) fd.append("signature", signature);
+      if (recipient.trim()) fd.append("recipientName", recipient.trim());
+      await api(`/api/orders/${id}/proof`, { method: "POST", body: fd });
+      toast("Delivered ✓");
+      goNext();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Upload failed — check your signal and try again", "error");
+      setBusy(false);
+    }
+  };
+
+  const fail = async () => {
+    const text = [reason, reasonNote.trim()].filter(Boolean).join(" — ");
+    if (!text) return toast("Pick a reason", "error");
+    if (await setStatus("FAILED", text)) {
+      toast("Marked as failed");
+      goNext();
+    }
+  };
+
+  const link = trackingUrl(order.trackingNumber, order.postcode);
+  const firstName = order.customerName.split(" ")[0];
 
   return (
-    <div className="p-8 max-w-2xl">
-      <button onClick={() => router.back()} className="text-brand-600 text-sm mb-4 hover:underline flex items-center gap-1">
-        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
-        Back
-      </button>
+    <div className="max-w-xl mx-auto p-4 sm:p-6 pb-28 animate-fade-in">
+      <div className="flex items-center justify-between mb-4">
+        <Link href="/driver/dashboard" className="text-brand-600 text-sm font-semibold flex items-center gap-1">
+          <Icon d={ICON.back} className="w-4 h-4" strokeWidth={2} /> All stops
+        </Link>
+        {order.deliverySequence && stopsOnRoute > 0 && (
+          <span className="text-xs font-semibold text-slate-500">
+            Stop {order.deliverySequence} of {stopsOnRoute}
+          </span>
+        )}
+      </div>
 
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        <div className="p-6 border-b border-gray-100">
-          <p className="text-xs text-gray-400 font-mono">{order.trackingNumber}</p>
-          <h2 className="text-xl font-bold mt-1">{order.customerName}</h2>
-          <p className="text-gray-500 text-sm mt-1">{order.deliveryAddress}, {order.postcode}</p>
-          {order.customerPhone && <p className="text-gray-500 text-sm">Tel: {order.customerPhone}</p>}
-          {order.description && <p className="text-gray-400 text-sm mt-2">{order.description}</p>}
-          {order.notes && (
-            <div className="mt-3 bg-yellow-50 text-yellow-800 text-sm p-3 rounded-lg">
-              <strong>Notes:</strong> {order.notes}
+      {/* Customer */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-card overflow-hidden mb-4">
+        <div className="p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs text-slate-400 font-mono">{order.trackingNumber}</p>
+              <h1 className="text-2xl font-bold text-slate-900 mt-0.5">{order.customerName}</h1>
+            </div>
+            <StatusBadge status={order.status} />
+          </div>
+          <p className="text-slate-700 mt-2 text-lg leading-snug">
+            {order.deliveryAddress}
+            <br />
+            <b>{order.postcode}</b>
+          </p>
+          {order.description && <p className="text-slate-600 mt-3">📦 {order.description}</p>}
+          {order.services.length > 0 && (
+            <div className="mt-3 space-y-1.5">
+              {order.services.map((s) => (
+                <div key={s.id} className="flex items-center justify-between bg-violet-50 border border-violet-100 rounded-xl px-3 py-2">
+                  <span className="text-sm font-semibold text-violet-800">🔧 {s.name}</span>
+                  {s.notes && <span className="text-xs text-violet-600">{s.notes}</span>}
+                </div>
+              ))}
             </div>
           )}
+          {order.notes && <p className="text-sm bg-amber-50 text-amber-900 rounded-xl px-3 py-2.5 mt-3">📝 {order.notes}</p>}
+          {total > 0 && <p className="text-xs text-slate-400 mt-3">Order value {formatMoney(total)}</p>}
         </div>
 
-        {isActive && (
-          <div className="p-6">
-            <p className="text-sm font-medium text-gray-700 mb-3">Update Status</p>
-            <div className="flex flex-wrap gap-2 mb-4">
-              {order.status === "ASSIGNED" && (
-                <button
-                  onClick={() => updateStatus("IN_TRANSIT")}
-                  disabled={updating}
-                  className="px-4 py-2 bg-yellow-500 text-white rounded-lg text-sm font-medium hover:bg-yellow-600 disabled:opacity-50"
-                >
-                  Start Route
-                </button>
-              )}
-              {["ASSIGNED", "IN_TRANSIT"].includes(order.status) && (
-                <button
-                  onClick={() => updateStatus("OUT_FOR_DELIVERY")}
-                  disabled={updating}
-                  className="px-4 py-2 bg-orange-500 text-white rounded-lg text-sm font-medium hover:bg-orange-600 disabled:opacity-50"
-                >
-                  Out for Delivery
-                </button>
-              )}
-              <button
-                onClick={() => setShowFail(true)}
-                disabled={updating}
-                className="px-4 py-2 bg-red-500 text-white rounded-lg text-sm font-medium hover:bg-red-600 disabled:opacity-50"
-              >
-                Failed
-              </button>
-            </div>
-
-            {showFail && (
-              <div className="bg-red-50 p-4 rounded-lg mb-4">
-                <label className="block text-sm font-medium text-red-700 mb-1">Reason for failure</label>
-                <input
-                  value={failureReason}
-                  onChange={(e) => setFailureReason(e.target.value)}
-                  className="w-full px-3 py-2 border border-red-300 rounded-lg text-sm mb-2"
-                  placeholder="e.g. No answer, wrong address"
-                />
-                <button
-                  onClick={() => updateStatus("FAILED")}
-                  disabled={updating}
-                  className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium"
-                >
-                  Confirm Failed
-                </button>
-              </div>
-            )}
-
-            <div className="border-t border-gray-100 pt-4 mt-4">
-              <p className="text-sm font-medium text-gray-700 mb-3">Proof of Delivery</p>
-              <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-                {uploading ? "Uploading..." : "Take Photo & Deliver"}
-                <input type="file" accept="image/*" capture="environment" onChange={uploadProof} className="hidden" />
-              </label>
-            </div>
-          </div>
-        )}
-
-        {order.proofPhoto && (
-          <div className="p-6 border-t border-gray-100">
-            <p className="text-sm font-medium text-gray-700 mb-2">Delivery Photo</p>
-            <img src={order.proofPhoto} alt="Proof" className="rounded-lg max-w-sm border border-gray-200" />
+        {/* Quick actions */}
+        <div className="grid grid-cols-3 border-t border-slate-100 divide-x divide-slate-100">
+          <button onClick={() => setNavOpen(!navOpen)} className="flex flex-col items-center gap-1 py-3.5 text-brand-700 font-semibold text-sm active:bg-slate-50">
+            <Icon d={ICON.map} className="w-6 h-6" />
+            Navigate
+          </button>
+          {order.customerPhone ? (
+            <a href={`tel:${order.customerPhone}`} className="flex flex-col items-center gap-1 py-3.5 text-slate-700 font-semibold text-sm active:bg-slate-50">
+              <Icon d={ICON.phone} className="w-6 h-6" />
+              Call
+            </a>
+          ) : (
+            <span className="flex flex-col items-center gap-1 py-3.5 text-slate-300 font-semibold text-sm">
+              <Icon d={ICON.phone} className="w-6 h-6" />
+              No phone
+            </span>
+          )}
+          {order.customerPhone ? (
+            <a
+              href={smsLink(order.customerPhone, `Hi ${firstName}, it's your delivery driver — I'm on my way with your order. Track me here: ${link}`)}
+              className="flex flex-col items-center gap-1 py-3.5 text-slate-700 font-semibold text-sm active:bg-slate-50"
+            >
+              <Icon d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" className="w-6 h-6" />
+              Text
+            </a>
+          ) : (
+            <span className="flex flex-col items-center gap-1 py-3.5 text-slate-300 font-semibold text-sm">—</span>
+          )}
+        </div>
+        {navOpen && (
+          <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 border-t border-slate-100 animate-slide-up">
+            {[
+              ["Google Maps", googleMapsLink(place)],
+              ["Waze", wazeLink(place)],
+              ["Apple Maps", appleMapsLink(place)],
+            ].map(([label, href]) => (
+              <a key={label} href={href} target="_blank" rel="noreferrer" className="text-center text-sm font-semibold bg-white border border-slate-200 rounded-xl py-2.5 active:scale-95 transition">
+                {label}
+              </a>
+            ))}
           </div>
         )}
       </div>
+
+      {/* Actions */}
+      {active && mode === "view" && (
+        <div className="space-y-3">
+          {order.status !== "OUT_FOR_DELIVERY" && (
+            <button
+              onClick={async () => {
+                if (await setStatus("OUT_FOR_DELIVERY")) {
+                  toast(`${firstName} has been told you're on the way`);
+                  load();
+                }
+              }}
+              disabled={busy}
+              className="w-full py-4 rounded-2xl bg-orange-500 text-white font-bold text-base shadow-card active:scale-[0.99] disabled:opacity-50"
+            >
+              I&apos;m heading here now
+            </button>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <button onClick={() => setMode("fail")} className="py-4 rounded-2xl bg-white border-2 border-red-200 text-red-600 font-bold active:scale-[0.99]">
+              Can&apos;t deliver
+            </button>
+            <button onClick={() => setMode("deliver")} className="py-4 rounded-2xl bg-emerald-600 text-white font-bold shadow-card active:scale-[0.99]">
+              Deliver
+            </button>
+          </div>
+        </div>
+      )}
+
+      {active && mode === "deliver" && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-card p-5 space-y-5 animate-slide-up">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-lg text-slate-900">Proof of delivery</h2>
+            <button onClick={() => setMode("view")} className="text-sm text-slate-500">
+              Cancel
+            </button>
+          </div>
+
+          <div>
+            <p className="text-sm font-semibold text-slate-700 mb-2">1. Photo of the item at the door</p>
+            {photoUrl ? (
+              <div className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photoUrl} alt="Delivery" className="w-full max-h-72 object-cover rounded-2xl border border-slate-200" />
+                <label className="absolute bottom-3 right-3 bg-white/90 backdrop-blur text-sm font-semibold px-3 py-1.5 rounded-lg cursor-pointer">
+                  Retake
+                  <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="hidden" />
+                </label>
+              </div>
+            ) : (
+              <label className="flex flex-col items-center justify-center gap-2 h-36 rounded-2xl border-2 border-dashed border-brand-200 bg-brand-50/40 text-brand-700 font-semibold cursor-pointer active:scale-[0.99]">
+                <Icon d={ICON.camera} className="w-8 h-8" />
+                Take photo
+                <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="hidden" />
+              </label>
+            )}
+          </div>
+
+          <div>
+            <p className="text-sm font-semibold text-slate-700 mb-2">2. Who took it in?</p>
+            <input
+              value={recipient}
+              onChange={(e) => setRecipient(e.target.value)}
+              placeholder={`e.g. ${firstName} / neighbour at no. 12`}
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-base focus:ring-2 focus:ring-brand-500 outline-none"
+            />
+          </div>
+
+          <div>
+            <p className="text-sm font-semibold text-slate-700 mb-2">3. Signature {photo ? "(optional)" : ""}</p>
+            <SignaturePad ref={sig} onChange={setHasSignature} />
+          </div>
+
+          <button
+            onClick={complete}
+            disabled={busy || (!photo && !hasSignature)}
+            className="w-full py-4 rounded-2xl bg-emerald-600 text-white font-bold text-base shadow-card disabled:opacity-40 flex items-center justify-center gap-2"
+          >
+            {busy && <Spinner className="w-5 h-5 text-white" />}
+            {busy ? "Uploading…" : "Complete delivery"}
+          </button>
+        </div>
+      )}
+
+      {active && mode === "fail" && (
+        <div className="bg-white rounded-2xl border border-red-200 shadow-card p-5 space-y-4 animate-slide-up">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-lg text-slate-900">Why couldn&apos;t you deliver?</h2>
+            <button onClick={() => setMode("view")} className="text-sm text-slate-500">
+              Cancel
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {FAILURE_REASONS.map((r) => (
+              <button
+                key={r}
+                onClick={() => setReason(r)}
+                className={`py-3 px-3 rounded-xl text-sm font-semibold border-2 text-left ${reason === r ? "border-red-500 bg-red-50 text-red-700" : "border-slate-200 text-slate-700"}`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+          <input
+            value={reasonNote}
+            onChange={(e) => setReasonNote(e.target.value)}
+            placeholder="Anything else? (optional)"
+            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-400 outline-none"
+          />
+          <button onClick={fail} disabled={busy || (!reason && !reasonNote.trim())} className="w-full py-4 rounded-2xl bg-red-600 text-white font-bold disabled:opacity-40">
+            {busy ? "Saving…" : "Mark as failed"}
+          </button>
+        </div>
+      )}
+
+      {!active && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-card p-5 space-y-3">
+          {order.status === "FAILED" ? (
+            <p className="text-red-700 font-semibold">Not delivered: {order.failureReason}</p>
+          ) : (
+            <>
+              <p className="font-bold text-emerald-700">Delivered{order.recipientName ? ` — received by ${order.recipientName}` : ""}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {order.proofPhoto && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={order.proofPhoto} alt="Proof" className="rounded-xl border border-slate-200 aspect-square object-cover w-full" />
+                )}
+                {order.proofSignature && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={order.proofSignature} alt="Signature" className="rounded-xl border border-slate-200 aspect-square object-contain bg-white w-full p-2" />
+                )}
+              </div>
+            </>
+          )}
+          {nextStop && (
+            <button onClick={goNext} className="w-full py-3.5 rounded-2xl bg-brand-600 text-white font-bold">
+              Next stop →
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

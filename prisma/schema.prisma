@@ -8,8 +8,74 @@ datasource db {
 }
 
 enum Role {
+  SUPER_ADMIN // platform owner: manages every company + their own company
   ADMIN
   DRIVER
+}
+
+enum Plan {
+  TRIAL
+  STARTER
+  PRO
+  BUSINESS
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  SUSPENDED
+}
+
+/// A business using the platform (a tenant). Every user, order, route and van belongs to one.
+model Company {
+  id               String  @id @default(cuid())
+  name             String
+  slug             String  @unique
+  email            String?
+  phone            String?
+  brandColor       String  @default("#4f46e5")
+  /// Comma separated, first one is the default, e.g. "DXP,FH"
+  trackingPrefixes String  @default("DXP")
+  depotPostcode    String?
+  depotLat         Float?
+  depotLng         Float?
+
+  plan                 Plan               @default(TRIAL)
+  status               SubscriptionStatus @default(TRIALING)
+  trialEndsAt          DateTime?
+  currentPeriodEnd     DateTime?
+  stripeCustomerId     String?            @unique
+  stripeSubscriptionId String?            @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users    User[]
+  orders   Order[]
+  routes   Route[]
+  vehicles Vehicle[]
+  apiKeys  ApiKey[]
+
+  @@map("companies")
+}
+
+/// Keys that let a company's own systems (website, Shopify …) send orders through the API.
+model ApiKey {
+  id         String    @id @default(cuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name       String
+  /// First characters of the key, shown in the UI so people can tell keys apart
+  prefix     String
+  keyHash    String    @unique
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([companyId])
+  @@map("api_keys")
 }
 
 enum OrderStatus {
@@ -32,23 +98,36 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // Driver relations
-  assignedOrders Order[]  @relation("DriverOrders")
-  routes         Route[]  @relation("DriverRoutes")
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
+  // Live location (drivers share this from the driver app)
+  lastLat        Float?
+  lastLng        Float?
+  lastLocationAt DateTime?
+
+  // Driver relations
+  assignedOrders Order[] @relation("DriverOrders")
+  routes         Route[] @relation("DriverRoutes")
+
+  @@index([companyId])
   @@map("users")
 }
 
 model Vehicle {
   id           String   @id @default(cuid())
-  registration String   @unique
+  registration String
   make         String
   model        String
   active       Boolean  @default(true)
   createdAt    DateTime @default(now())
 
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
   routes Route[]
 
+  @@unique([companyId, registration])
   @@map("vehicles")
 }
 
@@ -57,12 +136,23 @@ model Order {
   trackingNumber String      @unique
   status         OrderStatus @default(PENDING)
 
+  companyId   String?
+  company     Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  /// Where the order came from: "dashboard", "csv" or "api"
+  source      String   @default("dashboard")
+  /// The sender's own order number (e.g. from their shop), useful for API integrations
+  externalRef String?
+
   // Customer info
   customerName    String
   customerEmail   String?
   customerPhone   String?
   deliveryAddress String
   postcode        String
+
+  // Location (filled automatically from the postcode)
+  latitude  Float?
+  longitude Float?
 
   // Package info
   description String?
@@ -84,28 +174,43 @@ model Order {
   // Additional services
   services OrderService[]
 
+  // Status history
+  events OrderEvent[]
+
   // Delivery proof
-  proofPhoto    String?
-  proofSignature String?
-  deliveredAt   DateTime?
-  failureReason String?
+  proofPhoto       String?
+  proofSignature   String?
+  recipientName    String?
+  outForDeliveryAt DateTime?
+  deliveredAt      DateTime?
+  failureReason    String?
+
+  // Customer feedback
+  rating     Int?
+  feedback   String?
+  feedbackAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([companyId, status])
+  @@index([companyId, createdAt])
+  @@index([companyId, externalRef])
   @@index([postcode])
   @@index([status])
   @@index([trackingNumber])
   @@index([deliverySequence])
+  @@index([routeId])
+  @@index([deliveredAt])
   @@map("orders")
 }
 
 model OrderService {
-  id      String @id @default(cuid())
+  id      String  @id @default(cuid())
   orderId String
-  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  name    String   // e.g. "Fitting", "Assembly", "Removal"
-  price   Float    @default(0)
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  name    String // e.g. "Fitting", "Assembly", "Removal"
+  price   Float   @default(0)
   notes   String?
 
   createdAt DateTime @default(now())
@@ -114,21 +219,42 @@ model OrderService {
   @@map("order_services")
 }
 
+model OrderEvent {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String?
+  createdAt DateTime    @default(now())
+
+  @@index([orderId, createdAt])
+  @@map("order_events")
+}
+
 model Route {
-  id        String   @id @default(cuid())
-  name      String
-  date      DateTime
+  id   String   @id @default(cuid())
+  name String
+  date DateTime
+
+  companyId String?
+  company   Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
   driverId  String
   driver    User     @relation("DriverRoutes", fields: [driverId], references: [id])
   vehicleId String?
   vehicle   Vehicle? @relation(fields: [vehicleId], references: [id])
 
-  orders    Order[]
+  orders Order[]
+
+  // Planner estimates (from the depot through every stop)
+  distanceKm       Float?
+  estimatedMinutes Int?
 
   startedAt   DateTime?
   completedAt DateTime?
   createdAt   DateTime  @default(now())
 
+  @@index([companyId, date])
   @@index([date])
   @@index([driverId])
   @@map("routes")

@@ -5,3 +5,4 @@ node_modules/
 public/uploads/proofs/*
 !public/uploads/proofs/.gitkeep
 *.log
+tsconfig.tsbuildinfo
