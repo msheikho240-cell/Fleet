@@ -8,7 +8,8 @@ import type { Config } from "tailwindcss";
  * paper   – cool off-white page background
  */
 const config: Config = {
-  content: ["./src/pages/**/*.{js,ts,jsx,tsx,mdx}", "./src/components/**/*.{js,ts,jsx,tsx,mdx}", "./src/app/**/*.{js,ts,jsx,tsx,mdx}"],
+  // src/lib holds the status colours (lib/tracking.ts), so it must be scanned too
+  content: ["./src/pages/**/*.{js,ts,jsx,tsx,mdx}", "./src/components/**/*.{js,ts,jsx,tsx,mdx}", "./src/app/**/*.{js,ts,jsx,tsx,mdx}", "./src/lib/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
       colors: {

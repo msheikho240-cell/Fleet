@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatMoney, parsePrefixes, STATUS_LABELS, statusStyle } from "@/lib/tracking";
 import { downloadCsv } from "@/lib/csv";
-import { api, btnPrimary, btnSecondary, btnSuccess, EmptyState, ICON, Icon, PageHeader, Spinner, StatusBadge } from "@/components/ui/kit";
+import { api, btnPrimary, btnSecondary, EmptyState, ICON, Icon, PageHeader, Spinner, StatusBadge } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import ImportModal from "@/components/dispatch/ImportModal";
 import OrderFormModal from "@/components/dispatch/OrderFormModal";
@@ -178,7 +178,7 @@ export default function DispatchPage() {
 
       {/* Selection bar */}
       {selected.length > 0 && (
-        <div className="fixed z-40 bottom-4 left-4 right-4 lg:left-[19rem] lg:right-8 flex flex-wrap items-center justify-between gap-3 bg-slate-900 text-white rounded-xl px-4 py-3 shadow-2xl animate-slide-up pb-safe">
+        <div className="fixed z-40 bottom-4 left-4 right-4 lg:left-[19rem] lg:right-8 flex flex-wrap items-center justify-between gap-3 bg-ink text-white rounded-xl px-4 py-3 shadow-2xl animate-slide-up pb-safe">
           <span className="text-sm font-medium">
             {selected.length} selected ·{" "}
             {formatMoney(selectedOrders.reduce((s, o) => s + (o.sellingPrice || 0) + o.services.reduce((a, x) => a + x.price, 0), 0))}
@@ -187,7 +187,7 @@ export default function DispatchPage() {
             <button onClick={() => setSelected([])} className="px-3 py-2 text-sm text-slate-300 hover:text-white">
               Clear
             </button>
-            <button onClick={() => setModal("route")} className={btnSuccess}>
+            <button onClick={() => setModal("route")} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-signal-400 hover:bg-signal-300 text-ink text-sm font-bold">
               <Icon d={ICON.map} className="w-4 h-4" /> Plan route
             </button>
           </div>

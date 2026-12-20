@@ -191,8 +191,10 @@ export default function LiveMapPage() {
                       </div>
                       {next && (
                         <p className="text-xs text-slate-600 mt-2 flex items-center gap-1.5">
-                          <Icon d={ICON.pin} className="w-3.5 h-3.5 text-signal-600" />
-                          Next: <b className="truncate">{next.customerName}</b>, {next.postcode}
+                          <Icon d={ICON.pin} className="w-3.5 h-3.5 text-signal-600 flex-shrink-0" />
+                          <span className="truncate">
+                            Next: <b>{next.customerName}</b>, {next.postcode}
+                          </span>
                         </p>
                       )}
                     </>
