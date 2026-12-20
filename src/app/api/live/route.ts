@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
+import { backfillCompanyCoordinates } from "@/lib/geo";
 import { authorize } from "@/lib/auth";
 import { dayRange } from "@/lib/dates";
 import { getCompanyDepot } from "@/lib/company";
@@ -12,6 +13,9 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const { start, end } = dayRange(searchParams.get("date") || new Date());
+
+  // Older orders may not have map coordinates yet
+  await backfillCompanyCoordinates(companyId);
 
   const [drivers, routes, { depot, postcode }] = await Promise.all([
     prisma.user.findMany({

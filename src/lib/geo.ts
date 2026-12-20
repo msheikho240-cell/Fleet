@@ -131,3 +131,21 @@ export async function ensureOrderCoordinates(orderIds: string[]): Promise<void> 
     })
   );
 }
+
+/**
+ * Orders created before coordinates were saved (or whose lookup failed once) get located here.
+ * Cheap when there is nothing to do: one small query. Up to 100 orders per call.
+ */
+export async function backfillCompanyCoordinates(companyId: string): Promise<void> {
+  try {
+    const missing = await prisma.order.findMany({
+      where: { companyId, latitude: null, status: { notIn: ["DELIVERED", "FAILED"] } },
+      select: { id: true },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    if (missing.length) await ensureOrderCoordinates(missing.map((o) => o.id));
+  } catch (err) {
+    console.warn("Coordinate backfill skipped:", err instanceof Error ? err.message : err);
+  }
+}

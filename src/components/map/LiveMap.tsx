@@ -41,6 +41,15 @@ interface Props {
 
 const UK_CENTRE: [number, number] = [51.78, -0.95];
 
+/**
+ * Map background. Defaults to OpenStreetMap (free, no key — fine for normal use).
+ * When traffic grows, switch to a keyed provider (e.g. MapTiler or Stadia) by setting
+ * NEXT_PUBLIC_MAP_TILE_URL and NEXT_PUBLIC_MAP_ATTRIBUTION in .env.
+ */
+const TILE_URL = process.env.NEXT_PUBLIC_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const TILE_ATTRIBUTION =
+  process.env.NEXT_PUBLIC_MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
 function pinHtml(m: MapMarker): string {
   const color = m.color || "#4f46e5";
   const label = (m.label || "").replace(/[^\w\d+-]/g, "").slice(0, 3);
@@ -81,11 +90,7 @@ export default function LiveMap({ markers, lines = [], className = "", fitKey, o
         attributionControl: true,
       });
       L.control.zoom({ position: "bottomright" }).addTo(map);
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-        maxZoom: 19,
-        subdomains: "abcd",
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-      }).addTo(map);
+      L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTRIBUTION }).addTo(map);
       layerRef.current = L.layerGroup().addTo(map);
       mapRef.current = map;
       setReady(true);

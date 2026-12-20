@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
 import { ORDER_STATUSES } from "@/lib/tracking";
-import { geocodePostcode, normalisePostcode } from "@/lib/geo";
+import { backfillCompanyCoordinates, geocodePostcode, normalisePostcode } from "@/lib/geo";
 import { logEvent } from "@/lib/events";
 import { checkOrderAllowance, companyPrefixes, uniqueTrackingNumber } from "@/lib/company";
 import { z } from "zod";
@@ -22,6 +22,9 @@ export async function GET(req: NextRequest) {
   const limit = Math.min(500, Math.max(1, parseInt(searchParams.get("limit") || "100") || 100));
 
   const where: Prisma.OrderWhereInput = { companyId };
+
+  // Older orders may not have map coordinates yet
+  await backfillCompanyCoordinates(companyId);
   if (status && (ORDER_STATUSES as readonly string[]).includes(status)) {
     where.status = status as Prisma.OrderWhereInput["status"];
   }

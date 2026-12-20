@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
 import { dayRange, parseLocalDate } from "@/lib/dates";
-import { ensureOrderCoordinates } from "@/lib/geo";
+import { backfillCompanyCoordinates, ensureOrderCoordinates } from "@/lib/geo";
 import { routeStats, serviceMinutes } from "@/lib/route-math";
 import { logEvents } from "@/lib/events";
 import { ROUTE_ORDER_SELECT } from "@/lib/routes";
@@ -26,6 +26,9 @@ export async function GET(req: NextRequest) {
   if (!isAdmin) {
     where.driverId = session.userId;
   }
+
+  // Older orders may not have map coordinates yet
+  await backfillCompanyCoordinates(companyId);
 
   const [routes, { depot, postcode }] = await Promise.all([
     prisma.route.findMany({
