@@ -1,0 +1,111 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  DRIVER
+}
+
+enum OrderStatus {
+  PENDING
+  ASSIGNED
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      Role
+  phone     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Driver relations
+  assignedOrders Order[]  @relation("DriverOrders")
+  routes         Route[]  @relation("DriverRoutes")
+
+  @@map("users")
+}
+
+model Vehicle {
+  id           String   @id @default(cuid())
+  registration String   @unique
+  make         String
+  model        String
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  routes Route[]
+
+  @@map("vehicles")
+}
+
+model Order {
+  id             String      @id @default(cuid())
+  trackingNumber String      @unique
+  status         OrderStatus @default(PENDING)
+
+  // Customer info
+  customerName    String
+  customerEmail   String?
+  customerPhone   String?
+  deliveryAddress String
+  postcode        String
+
+  // Package info
+  description String?
+  weight      Float?
+  notes       String?
+
+  // Relations
+  driverId String?
+  driver   User?   @relation("DriverOrders", fields: [driverId], references: [id])
+  routeId  String?
+  route    Route?  @relation(fields: [routeId], references: [id])
+
+  // Delivery proof
+  proofPhoto    String?
+  proofSignature String?
+  deliveredAt   DateTime?
+  failureReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([postcode])
+  @@index([status])
+  @@index([trackingNumber])
+  @@map("orders")
+}
+
+model Route {
+  id        String   @id @default(cuid())
+  name      String
+  date      DateTime
+  driverId  String
+  driver    User     @relation("DriverRoutes", fields: [driverId], references: [id])
+  vehicleId String?
+  vehicle   Vehicle? @relation(fields: [vehicleId], references: [id])
+
+  orders    Order[]
+
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([date])
+  @@index([driverId])
+  @@map("routes")
+}
