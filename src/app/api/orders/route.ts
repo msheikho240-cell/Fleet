@@ -29,7 +29,11 @@ export async function GET(req: NextRequest) {
   const [orders, total] = await Promise.all([
     prisma.order.findMany({
       where,
-      include: { driver: { select: { name: true } }, route: { select: { name: true } } },
+      include: {
+        driver: { select: { name: true } },
+        route: { select: { name: true } },
+        services: { select: { id: true, name: true, price: true, notes: true } },
+      },
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * limit,
       take: limit,
@@ -39,6 +43,12 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({ orders, total, page, pages: Math.ceil(total / limit) });
 }
+
+const serviceSchema = z.object({
+  name: z.string().min(1),
+  price: z.number().min(0).default(0),
+  notes: z.string().optional(),
+});
 
 const createOrderSchema = z.object({
   customerName: z.string().min(1),
@@ -50,6 +60,8 @@ const createOrderSchema = z.object({
   weight: z.number().optional(),
   notes: z.string().optional(),
   prefix: z.enum(["DXP", "FH"]).default("DXP"),
+  sellingPrice: z.number().min(0).optional(),
+  services: z.array(serviceSchema).optional(),
 });
 
 // POST /api/orders — create single order (admin)
@@ -73,7 +85,12 @@ export async function POST(req: NextRequest) {
         description: data.description,
         weight: data.weight,
         notes: data.notes,
+        sellingPrice: data.sellingPrice,
+        services: data.services && data.services.length > 0
+          ? { create: data.services.map((s) => ({ name: s.name, price: s.price, notes: s.notes })) }
+          : undefined,
       },
+      include: { services: true },
     });
 
     return NextResponse.json({ order }, { status: 201 });

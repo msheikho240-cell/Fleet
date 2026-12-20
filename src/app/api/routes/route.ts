@@ -27,7 +27,19 @@ export async function GET(req: NextRequest) {
     include: {
       driver: { select: { name: true } },
       vehicle: { select: { registration: true, make: true, model: true } },
-      orders: { select: { id: true, status: true, customerName: true, postcode: true, deliveryAddress: true } },
+      orders: {
+        select: {
+          id: true,
+          status: true,
+          customerName: true,
+          postcode: true,
+          deliveryAddress: true,
+          deliverySequence: true,
+          sellingPrice: true,
+          services: { select: { name: true, price: true } },
+        },
+        orderBy: { deliverySequence: "asc" },
+      },
     },
     orderBy: { date: "desc" },
   });
@@ -35,12 +47,18 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ routes });
 }
 
+const orderSequenceSchema = z.object({
+  id: z.string(),
+  deliverySequence: z.number().int().min(1),
+});
+
 const createRouteSchema = z.object({
   name: z.string().min(1),
   date: z.string(),
   driverId: z.string(),
   vehicleId: z.string().optional(),
   orderIds: z.array(z.string()).optional(),
+  orderSequence: z.array(orderSequenceSchema).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -61,12 +79,37 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Assign orders to route
-    if (data.orderIds && data.orderIds.length > 0) {
-      await prisma.order.updateMany({
-        where: { id: { in: data.orderIds } },
-        data: { routeId: route.id, driverId: data.driverId, status: "ASSIGNED" },
-      });
+    // Assign orders with sequence
+    if (data.orderSequence && data.orderSequence.length > 0) {
+      // Update each order with its sequence position
+      await Promise.all(
+        data.orderSequence.map((item) =>
+          prisma.order.update({
+            where: { id: item.id },
+            data: {
+              routeId: route.id,
+              driverId: data.driverId,
+              status: "ASSIGNED",
+              deliverySequence: item.deliverySequence,
+            },
+          })
+        )
+      );
+    } else if (data.orderIds && data.orderIds.length > 0) {
+      // Fallback: assign with auto-sequence
+      await Promise.all(
+        data.orderIds.map((id, index) =>
+          prisma.order.update({
+            where: { id },
+            data: {
+              routeId: route.id,
+              driverId: data.driverId,
+              status: "ASSIGNED",
+              deliverySequence: index + 1,
+            },
+          })
+        )
+      );
     }
 
     return NextResponse.json({ route }, { status: 201 });

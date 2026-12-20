@@ -69,11 +69,20 @@ model Order {
   weight      Float?
   notes       String?
 
+  // Pricing
+  sellingPrice Float?
+
+  // Delivery sequence (position in route)
+  deliverySequence Int?
+
   // Relations
   driverId String?
   driver   User?   @relation("DriverOrders", fields: [driverId], references: [id])
   routeId  String?
   route    Route?  @relation(fields: [routeId], references: [id])
+
+  // Additional services
+  services OrderService[]
 
   // Delivery proof
   proofPhoto    String?
@@ -87,7 +96,22 @@ model Order {
   @@index([postcode])
   @@index([status])
   @@index([trackingNumber])
+  @@index([deliverySequence])
   @@map("orders")
+}
+
+model OrderService {
+  id      String @id @default(cuid())
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  name    String   // e.g. "Fitting", "Assembly", "Removal"
+  price   Float    @default(0)
+  notes   String?
+
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+  @@map("order_services")
 }
 
 model Route {
