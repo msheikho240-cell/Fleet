@@ -680,7 +680,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
         </div>
       )}
 
-      {!active && (
+      {!active && !result && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-card p-5 space-y-3">
           {order.status === "FAILED" || order.status === "CANCELLED" ? (
             <div>
