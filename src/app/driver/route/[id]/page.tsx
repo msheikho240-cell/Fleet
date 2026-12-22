@@ -5,10 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ATTEMPT_OUTCOMES,
-  FAILURE_REASONS,
+  CANT_DELIVER_OPTIONS,
   formatDay,
   formatMoney,
-  suggestedOutcome,
   trackingUrl,
   type AttemptOutcome,
 } from "@/lib/tracking";
@@ -35,6 +34,8 @@ interface Order {
   latitude: number | null;
   longitude: number | null;
   proofPhoto: string | null;
+  proofPhoto2: string | null;
+  safePlace: string | null;
   proofSignature: string | null;
   recipientName: string | null;
   failureReason: string | null;
@@ -70,14 +71,17 @@ export default function StopPage({ params }: { params: { id: string } }) {
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"view" | "deliver" | "fail">("view");
   const [outcome, setOutcome] = useState<AttemptOutcome | null>(null);
+  const [otherReason, setOtherReason] = useState("");
   const [rebookDay, setRebookDay] = useState("");
   const [attemptPhoto, setAttemptPhoto] = useState<File | null>(null);
   const [attemptPhotoUrl, setAttemptPhotoUrl] = useState<string | null>(null);
   const [result, setResult] = useState<{ outcome: AttemptOutcome; message: string; day?: string; nextId?: string } | null>(null);
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteText, setNoteText] = useState("");
-  const [photo, setPhoto] = useState<File | null>(null);
-  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<(File | null)[]>([null, null]);
+  const [photoUrls, setPhotoUrls] = useState<(string | null)[]>([null, null]);
+  const [noSigner, setNoSigner] = useState(false);
+  const [safePlace, setSafePlace] = useState("");
   const [recipient, setRecipient] = useState("");
   const [hasSignature, setHasSignature] = useState(false);
   const [reason, setReason] = useState("");
@@ -105,9 +109,9 @@ export default function StopPage({ params }: { params: { id: string } }) {
   useEffect(() => {
     if (result) resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [result]);
-  useEffect(() => () => {
-    if (photoUrl) URL.revokeObjectURL(photoUrl);
-  }, [photoUrl]);
+  const photoUrlsRef = useRef<(string | null)[]>([null, null]);
+  photoUrlsRef.current = photoUrls;
+  useEffect(() => () => photoUrlsRef.current.forEach((u) => u && URL.revokeObjectURL(u)), []);
 
   if (error) return <div className="p-6 text-red-600">{error}</div>;
   if (!order) return <PageLoader />;
@@ -116,6 +120,11 @@ export default function StopPage({ params }: { params: { id: string } }) {
   const place = { lat: order.latitude, lng: order.longitude, address: order.deliveryAddress, postcode: order.postcode };
   const total = (order.sellingPrice || 0) + order.services.reduce((s, x) => s + x.price, 0);
   const stopsOnRoute = order.route?.orders.length || 0;
+  // Position on the route (sequence numbers can have gaps after a stop is moved or rebooked)
+  const stopNumber =
+    [...(order.route?.orders || [])]
+      .sort((a, b) => (a.deliverySequence ?? 0) - (b.deliverySequence ?? 0))
+      .findIndex((o) => o.id === order.id) + 1;
   const nextStop = order.route?.orders.find((o) => o.id !== order.id && !["DELIVERED", "FAILED"].includes(o.status));
 
   const setStatus = async (status: string, failureReason?: string) => {
@@ -137,28 +146,39 @@ export default function StopPage({ params }: { params: { id: string } }) {
     else router.replace("/driver/dashboard");
   };
 
-  const onPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const onPhoto = (slot: number) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    setPhoto(f);
-    if (photoUrl) URL.revokeObjectURL(photoUrl);
-    setPhotoUrl(URL.createObjectURL(f));
+    setPhotos((p) => p.map((x, i) => (i === slot ? f : x)));
+    setPhotoUrls((u) =>
+      u.map((x, i) => {
+        if (i !== slot) return x;
+        if (x) URL.revokeObjectURL(x);
+        return URL.createObjectURL(f);
+      })
+    );
   };
 
+  const photosDone = photos.every(Boolean);
+  const signedOff = noSigner ? safePlace.trim().length > 1 : hasSignature;
+
   const complete = async () => {
-    const signature = sig.current?.toDataURL() || null;
-    if (!photo && !signature) {
-      toast("Take a photo or get a signature first", "error");
-      return;
+    const signature = noSigner ? null : sig.current?.toDataURL() || null;
+    if (!photosDone) return toast("Take both delivery photos", "error");
+    if (!signature && !(noSigner && safePlace.trim())) {
+      return toast(noSigner ? "Say where you left it" : "Get the customer's signature", "error");
     }
     setBusy(true);
     try {
       const fd = new FormData();
-      if (photo) {
-        const blob = await compressImage(photo);
-        fd.append("photo", blob, blob === photo ? photo.name : "proof.jpg");
+      for (let i = 0; i < photos.length; i++) {
+        const f = photos[i];
+        if (!f) continue;
+        const blob = await compressImage(f);
+        fd.append(i === 0 ? "photo" : "photo2", blob, `proof-${i + 1}.jpg`);
       }
       if (signature) fd.append("signature", signature);
+      if (noSigner) fd.append("safePlace", safePlace.trim());
       if (recipient.trim()) fd.append("recipientName", recipient.trim());
       await api(`/api/orders/${id}/proof`, { method: "POST", body: fd });
       toast("Delivered ✓");
@@ -169,11 +189,14 @@ export default function StopPage({ params }: { params: { id: string } }) {
     }
   };
 
+  const option = CANT_DELIVER_OPTIONS.find((o) => o.reason === reason);
   const pickReason = (r: string) => {
     setReason(r);
-    // Suggest what happens next, unless the driver already chose
-    if (!outcome || outcome === suggestedOutcome(reason)) setOutcome(suggestedOutcome(r));
+    setOutcome(CANT_DELIVER_OPTIONS.find((o) => o.reason === r)?.defaultOutcome ?? null);
   };
+  const isOther = reason === "Other";
+  const failReady =
+    !!reason && !!outcome && (outcome !== "RESCHEDULE" || !!rebookDay) && (!isOther || otherReason.trim().length >= 3);
 
   const onAttemptPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -185,6 +208,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
 
   const fail = async () => {
     if (!reason) return toast("Pick a reason", "error");
+    if (isOther && otherReason.trim().length < 3) return toast("Write the reason", "error");
     if (!outcome) return toast("Pick what happens next", "error");
     if (outcome === "RESCHEDULE" && !rebookDay) return toast("Pick the new delivery day", "error");
     setBusy(true);
@@ -193,7 +217,8 @@ export default function StopPage({ params }: { params: { id: string } }) {
       fd.append("reason", reason);
       fd.append("outcome", outcome);
       if (outcome === "RESCHEDULE") fd.append("date", rebookDay);
-      if (reasonNote.trim()) fd.append("comment", reasonNote.trim());
+      const comment = isOther ? otherReason.trim() : reasonNote.trim();
+      if (comment) fd.append("comment", comment);
       if (attemptPhoto) {
         const blob = await compressImage(attemptPhoto);
         fd.append("photo", blob, "attempt.jpg");
@@ -202,7 +227,9 @@ export default function StopPage({ params }: { params: { id: string } }) {
       // Remember the next stop now: a rebooked order leaves the route when we reload it
       setResult({ outcome, message: d.customerMessage, day: outcome === "RESCHEDULE" ? rebookDay : undefined, nextId: nextStop?.id });
       setMode("view");
-      load();
+      // A rebooked order goes back to the office and is no longer this driver's, so don't reload it
+      if (outcome === "RESCHEDULE") setOrder((o) => (o ? { ...o, status: "PENDING", scheduledFor: rebookDay } : o));
+      else load();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not save — check your signal and try again", "error");
     } finally {
@@ -243,9 +270,9 @@ export default function StopPage({ params }: { params: { id: string } }) {
         <Link href="/driver/dashboard" className="text-brand-600 text-sm font-semibold flex items-center gap-1">
           <Icon d={ICON.back} className="w-4 h-4" strokeWidth={2} /> All stops
         </Link>
-        {order.deliverySequence && stopsOnRoute > 0 && (
+        {stopNumber > 0 && stopsOnRoute > 0 && (
           <span className="text-xs font-semibold text-slate-500">
-            Stop {order.deliverySequence} of {stopsOnRoute}
+            Stop {stopNumber} of {stopsOnRoute}
           </span>
         )}
       </div>
@@ -405,27 +432,36 @@ export default function StopPage({ params }: { params: { id: string } }) {
           </div>
 
           <div>
-            <p className="text-sm font-semibold text-slate-700 mb-2">1. Photo of the item at the door</p>
-            {photoUrl ? (
-              <div className="relative">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={photoUrl} alt="Delivery" className="w-full max-h-72 object-cover rounded-xl border border-slate-200" />
-                <label className="absolute bottom-3 right-3 bg-white/90 backdrop-blur text-sm font-semibold px-3 py-1.5 rounded-lg cursor-pointer">
-                  Retake
-                  <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="hidden" />
-                </label>
-              </div>
-            ) : (
-              <label className="flex flex-col items-center justify-center gap-2 h-36 rounded-xl border-2 border-dashed border-brand-200 bg-brand-50/40 text-brand-700 font-semibold cursor-pointer active:scale-[0.99]">
-                <Icon d={ICON.camera} className="w-8 h-8" />
-                Take photo
-                <input type="file" accept="image/*" capture="environment" onChange={onPhoto} className="hidden" />
-              </label>
-            )}
+            <div className="flex items-baseline justify-between mb-2">
+              <p className="text-sm font-semibold text-slate-700">1. Two delivery photos</p>
+              <span className={`text-xs font-semibold ${photosDone ? "text-brand-700" : "text-slate-400"}`}>{photos.filter(Boolean).length} of 2</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {[0, 1].map((slot) => (
+                <div key={slot}>
+                  {photoUrls[slot] ? (
+                    <div className="relative">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={photoUrls[slot]!} alt={`Delivery photo ${slot + 1}`} className="w-full aspect-[4/5] object-cover rounded-xl border border-slate-200" />
+                      <label className="absolute bottom-2 right-2 bg-white/90 backdrop-blur text-xs font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer">
+                        Retake
+                        <input type="file" accept="image/*" capture="environment" onChange={onPhoto(slot)} className="hidden" />
+                      </label>
+                    </div>
+                  ) : (
+                    <label className="flex flex-col items-center justify-center gap-1.5 aspect-[4/5] rounded-xl border-2 border-dashed border-brand-200 bg-brand-50/40 text-brand-700 font-semibold text-sm text-center px-2 cursor-pointer active:scale-[0.99]">
+                      <Icon d={ICON.camera} className="w-7 h-7" />
+                      {slot === 0 ? "Item delivered" : "At the door or in the room"}
+                      <input type="file" accept="image/*" capture="environment" onChange={onPhoto(slot)} className="hidden" />
+                    </label>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
 
           <div>
-            <p className="text-sm font-semibold text-slate-700 mb-2">2. Who took it in?</p>
+            <p className="text-sm font-semibold text-slate-700 mb-2">2. Who took it in? (optional)</p>
             <input
               value={recipient}
               onChange={(e) => setRecipient(e.target.value)}
@@ -435,17 +471,43 @@ export default function StopPage({ params }: { params: { id: string } }) {
           </div>
 
           <div>
-            <p className="text-sm font-semibold text-slate-700 mb-2">3. Signature {photo ? "(optional)" : ""}</p>
-            <SignaturePad ref={sig} onChange={setHasSignature} />
+            <p className="text-sm font-semibold text-slate-700 mb-2">3. Customer&apos;s signature</p>
+            {noSigner ? (
+              <div className="space-y-2">
+                <input
+                  value={safePlace}
+                  onChange={(e) => setSafePlace(e.target.value)}
+                  autoFocus
+                  maxLength={200}
+                  placeholder="Where did you leave it? e.g. Back porch, behind the bins"
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg text-base focus:ring-2 focus:ring-brand-500 outline-none"
+                />
+                <p className="text-xs text-slate-500">The customer sees this on their tracking page.</p>
+              </div>
+            ) : (
+              <SignaturePad ref={sig} onChange={setHasSignature} />
+            )}
+            <label className="flex items-center gap-2 mt-3 text-sm text-slate-600">
+              <input
+                type="checkbox"
+                checked={noSigner}
+                onChange={(e) => {
+                  setNoSigner(e.target.checked);
+                  setHasSignature(false);
+                }}
+                className="w-4 h-4 accent-ink"
+              />
+              Nobody there to sign, left in a safe place
+            </label>
           </div>
 
           <button
             onClick={complete}
-            disabled={busy || (!photo && !hasSignature)}
+            disabled={busy || !photosDone || !signedOff}
             className="w-full py-4 rounded-xl bg-brand-700 text-white font-bold text-base disabled:opacity-40 flex items-center justify-center gap-2"
           >
             {busy && <Spinner className="w-5 h-5 text-white" />}
-            {busy ? "Uploading…" : "Complete delivery"}
+            {busy ? "Uploading…" : !photosDone ? `Take ${2 - photos.filter(Boolean).length} more photo${photos.filter(Boolean).length === 1 ? "" : "s"}` : !signedOff ? (noSigner ? "Say where you left it" : "Get the signature") : "Complete delivery"}
           </button>
         </div>
       )}
@@ -460,73 +522,107 @@ export default function StopPage({ params }: { params: { id: string } }) {
           </div>
 
           <div>
-            <p className="text-sm font-semibold text-slate-700 mb-2">1. What happened?</p>
-            <div className="grid grid-cols-2 gap-2">
-              {FAILURE_REASONS.map((r) => (
-                <button
-                  key={r}
-                  onClick={() => pickReason(r)}
-                  className={`py-3 px-3 rounded-lg text-sm font-semibold border-2 text-left ${reason === r ? "border-red-500 bg-red-50 text-red-700" : "border-slate-200 text-slate-700"}`}
-                >
-                  {r}
-                </button>
-              ))}
+            <label htmlFor="cant-deliver-reason" className="block text-sm font-semibold text-slate-700 mb-2">
+              1. What happened?
+            </label>
+            <div className="relative">
+              <select
+                id="cant-deliver-reason"
+                value={reason}
+                onChange={(e) => pickReason(e.target.value)}
+                className={`w-full appearance-none pl-4 pr-10 py-3.5 rounded-lg border-2 text-base font-semibold bg-white outline-none focus:ring-2 focus:ring-red-300 ${
+                  reason ? "border-red-400 text-slate-900" : "border-slate-200 text-slate-500"
+                }`}
+              >
+                <option value="" disabled>
+                  Choose a reason
+                </option>
+                {CANT_DELIVER_OPTIONS.map((o) => (
+                  <option key={o.reason} value={o.reason}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <svg className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </div>
-          </div>
 
-          <div>
-            <p className="text-sm font-semibold text-slate-700 mb-2">2. What happens next?</p>
-            <div className="space-y-2">
-              {ATTEMPT_OUTCOMES.map((o) => (
-                <button
-                  key={o.id}
-                  onClick={() => setOutcome(o.id)}
-                  className={`w-full flex items-start gap-3 text-left px-3.5 py-3 rounded-lg border-2 ${
-                    outcome === o.id ? (o.id === "CANCEL" ? "border-red-500 bg-red-50" : "border-ink bg-paper") : "border-slate-200"
-                  }`}
-                >
-                  <span
-                    className={`mt-0.5 w-4 h-4 rounded-full border-2 flex-shrink-0 ${
-                      outcome === o.id ? (o.id === "CANCEL" ? "border-red-500 bg-red-500" : "border-ink bg-ink") : "border-slate-300"
-                    }`}
-                  />
-                  <span>
-                    <span className={`block font-semibold text-sm ${o.id === "CANCEL" ? "text-red-700" : "text-slate-900"}`}>{o.label}</span>
-                    <span className="block text-xs text-slate-500">{o.hint}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-            {outcome === "RESCHEDULE" && (
-              <div className="mt-3 p-3 bg-paper rounded-lg border border-slate-200">
-                <p className="text-xs font-semibold text-slate-600 mb-2">New delivery day</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {quickDays.map((d, i) => (
-                    <button
-                      key={d}
-                      onClick={() => setRebookDay(d)}
-                      className={`py-2.5 rounded-lg text-sm font-semibold border-2 ${rebookDay === d ? "border-ink bg-ink text-white" : "border-slate-200 bg-white text-slate-700"}`}
-                    >
-                      {i === 0 ? "Tomorrow" : formatDay(d).split(" ").slice(0, 2).join(" ")}
-                    </button>
-                  ))}
-                </div>
-                <label className="flex items-center justify-between gap-3 mt-2 text-sm text-slate-600">
-                  Another day
-                  <input
-                    type="date"
-                    min={localDateKey()}
-                    value={quickDays.includes(rebookDay) ? "" : rebookDay}
-                    onChange={(e) => setRebookDay(e.target.value)}
-                    className="px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
-                  />
-                </label>
+            {isOther && (
+              <div className="mt-3">
+                <textarea
+                  value={otherReason}
+                  onChange={(e) => setOtherReason(e.target.value)}
+                  rows={3}
+                  maxLength={1000}
+                  autoFocus
+                  placeholder="Write what happened, e.g. Item too big for the stairs, needs a two-person team"
+                  className="w-full px-4 py-3 bg-slate-50 border-2 border-slate-200 rounded-lg focus:ring-2 focus:ring-red-300 outline-none resize-none"
+                />
+                <p className="text-xs text-slate-500 mt-1">Only your office sees this, not the customer.</p>
               </div>
+            )}
+            {reason === "Customer cancelled" && (
+              <p className="text-sm text-red-700 bg-red-50 rounded-lg px-3 py-2 mt-3">The order will be cancelled. Bring the item back to the depot.</p>
             )}
           </div>
 
+          {option && option.outcomes.length > 1 && (
+            <div>
+              <p className="text-sm font-semibold text-slate-700 mb-2">2. What happens next?</p>
+              <div className="space-y-2">
+                {ATTEMPT_OUTCOMES.filter((o) => option.outcomes.includes(o.id)).map((o) => (
+                  <button
+                    key={o.id}
+                    onClick={() => setOutcome(o.id)}
+                    className={`w-full flex items-start gap-3 text-left px-3.5 py-3 rounded-lg border-2 ${
+                      outcome === o.id ? (o.id === "CANCEL" ? "border-red-500 bg-red-50" : "border-ink bg-paper") : "border-slate-200"
+                    }`}
+                  >
+                    <span
+                      className={`mt-0.5 w-4 h-4 rounded-full border-2 flex-shrink-0 ${
+                        outcome === o.id ? (o.id === "CANCEL" ? "border-red-500 bg-red-500" : "border-ink bg-ink") : "border-slate-300"
+                      }`}
+                    />
+                    <span>
+                      <span className={`block font-semibold text-sm ${o.id === "CANCEL" ? "text-red-700" : "text-slate-900"}`}>{o.label}</span>
+                      <span className="block text-xs text-slate-500">{o.hint}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {outcome === "RESCHEDULE" && (
+            <div className="p-3 bg-paper rounded-lg border border-slate-200">
+              <p className="text-sm font-semibold text-slate-700 mb-2">New delivery day</p>
+              <div className="grid grid-cols-3 gap-2">
+                {quickDays.map((d, i) => (
+                  <button
+                    key={d}
+                    onClick={() => setRebookDay(d)}
+                    className={`py-2.5 rounded-lg text-sm font-semibold border-2 ${rebookDay === d ? "border-ink bg-ink text-white" : "border-slate-200 bg-white text-slate-700"}`}
+                  >
+                    {i === 0 ? "Tomorrow" : formatDay(d).split(" ").slice(0, 2).join(" ")}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center justify-between gap-3 mt-2 text-sm text-slate-600">
+                Another day
+                <input
+                  type="date"
+                  min={localDateKey()}
+                  value={quickDays.includes(rebookDay) ? "" : rebookDay}
+                  onChange={(e) => setRebookDay(e.target.value)}
+                  className="px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
+                />
+              </label>
+            </div>
+          )}
+
           <div>
-            <p className="text-sm font-semibold text-slate-700 mb-2">3. Photo (optional)</p>
+            <p className="text-sm font-semibold text-slate-700 mb-2">Photo (optional)</p>
             {attemptPhotoUrl ? (
               <div className="relative">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -546,22 +642,24 @@ export default function StopPage({ params }: { params: { id: string } }) {
             <p className="text-xs text-slate-500 mt-1.5">Shows you were there if the customer says nobody came.</p>
           </div>
 
-          <div>
-            <p className="text-sm font-semibold text-slate-700 mb-2">4. Note for the office (optional)</p>
-            <textarea
-              value={reasonNote}
-              onChange={(e) => setReasonNote(e.target.value)}
-              rows={3}
-              maxLength={1000}
-              placeholder="e.g. Knocked twice, called, no answer. Neighbour says they're back after 5pm."
-              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-red-400 outline-none resize-none"
-            />
-            <p className="text-xs text-slate-500 mt-1">Only your office sees this, not the customer.</p>
-          </div>
+          {!isOther && (
+            <div>
+              <p className="text-sm font-semibold text-slate-700 mb-2">Note for the office (optional)</p>
+              <textarea
+                value={reasonNote}
+                onChange={(e) => setReasonNote(e.target.value)}
+                rows={3}
+                maxLength={1000}
+                placeholder="e.g. Knocked twice, called, no answer. Neighbour says they're back after 5pm."
+                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-red-400 outline-none resize-none"
+              />
+              <p className="text-xs text-slate-500 mt-1">Only your office sees this, not the customer.</p>
+            </div>
+          )}
 
           <button
             onClick={fail}
-            disabled={busy || !reason || !outcome || (outcome === "RESCHEDULE" && !rebookDay)}
+            disabled={busy || !failReady}
             className={`w-full py-4 rounded-xl text-white font-bold disabled:opacity-40 flex items-center justify-center gap-2 ${outcome === "CANCEL" ? "bg-red-600" : "bg-ink"}`}
           >
             {busy && <Spinner className="w-5 h-5 text-white" />}
@@ -577,7 +675,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
                     ? "Bring back to depot"
                     : outcome === "CANCEL"
                       ? "Cancel this order"
-                      : "Save"}
+                      : "Choose a reason"}
           </button>
         </div>
       )}
@@ -598,11 +696,12 @@ export default function StopPage({ params }: { params: { id: string } }) {
           ) : (
             <>
               <p className="font-bold text-brand-800">Delivered{order.recipientName ? ` — received by ${order.recipientName}` : ""}</p>
-              <div className="grid grid-cols-2 gap-2">
-                {order.proofPhoto && (
+              {order.safePlace && <p className="text-sm text-slate-600">Left in a safe place: {order.safePlace}</p>}
+              <div className="grid grid-cols-3 gap-2">
+                {[order.proofPhoto, order.proofPhoto2].filter(Boolean).map((src, i) => (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={order.proofPhoto} alt="Proof" className="rounded-lg border border-slate-200 aspect-square object-cover w-full" />
-                )}
+                  <img key={i} src={src!} alt={`Delivery photo ${i + 1}`} className="rounded-lg border border-slate-200 aspect-square object-cover w-full" />
+                ))}
                 {order.proofSignature && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={order.proofSignature} alt="Signature" className="rounded-lg border border-slate-200 aspect-square object-contain bg-white w-full p-2" />
@@ -619,7 +718,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
       )}
 
       {/* Notes for the office: any time, any stop */}
-      {mode === "view" && (
+      {mode === "view" && result?.outcome !== "RESCHEDULE" && (
         <div className="mt-4 bg-white rounded-xl border border-slate-200 shadow-card p-5">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-slate-900">Notes for the office</h2>

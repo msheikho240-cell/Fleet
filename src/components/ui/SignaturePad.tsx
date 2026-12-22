@@ -22,9 +22,14 @@ const SignaturePad = forwardRef<SignaturePadHandle, { onChange?: (hasInk: boolea
   useEffect(() => {
     const c = canvas.current;
     if (!c) return;
+    let lastWidth = -1;
     const resize = () => {
       const ratio = Math.max(window.devicePixelRatio || 1, 1);
       const { width, height } = c.getBoundingClientRect();
+      // Phones fire "resize" when the address bar hides on scroll or the keyboard opens.
+      // Only a real width change (rotating the phone) needs a fresh canvas — otherwise keep the signature.
+      if (Math.abs(width - lastWidth) < 1) return;
+      lastWidth = width;
       c.width = Math.round(width * ratio);
       c.height = Math.round(height * ratio);
       const ctx = c.getContext("2d")!;

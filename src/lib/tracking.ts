@@ -76,18 +76,6 @@ export const AVAILABLE_SERVICES = [
   "Room of Choice Delivery",
 ];
 
-export const FAILURE_REASONS = [
-  "No answer",
-  "Customer asked to rebook",
-  "Wrong address",
-  "Access issue",
-  "Refused by customer",
-  "Customer cancelled",
-  "Item damaged",
-  "Ran out of time",
-  "Other",
-];
-
 /** What happens to a stop the driver couldn't deliver. */
 export type AttemptOutcome = "RETRY_TODAY" | "RESCHEDULE" | "RETURN" | "CANCEL";
 
@@ -98,19 +86,27 @@ export const ATTEMPT_OUTCOMES: { id: AttemptOutcome; label: string; hint: string
   { id: "CANCEL", label: "Cancel the order", hint: "Customer doesn't want it any more" },
 ];
 
-/** A sensible first choice for each reason; the driver can still change it. */
-export function suggestedOutcome(reason: string): AttemptOutcome {
-  switch (reason) {
-    case "No answer":
-      return "RETRY_TODAY";
-    case "Customer asked to rebook":
-    case "Ran out of time":
-      return "RESCHEDULE";
-    case "Customer cancelled":
-      return "CANCEL";
-    default:
-      return "RETURN";
-  }
+/**
+ * The driver's "Can't deliver" dropdown. `reason` is what the office and the customer see
+ * (except "Other", whose text the driver writes and only the office sees).
+ */
+export const CANT_DELIVER_OPTIONS: {
+  reason: string;
+  label: string;
+  outcomes: AttemptOutcome[];
+  defaultOutcome: AttemptOutcome;
+}[] = [
+  { reason: "Customer not available", label: "Customer not available", outcomes: ["RETRY_TODAY", "RESCHEDULE", "RETURN"], defaultOutcome: "RETRY_TODAY" },
+  { reason: "Wrong address", label: "Wrong address", outcomes: ["RETRY_TODAY", "RESCHEDULE", "RETURN"], defaultOutcome: "RETURN" },
+  { reason: "Customer asked to rebook", label: "Reschedule (customer wants another day)", outcomes: ["RESCHEDULE"], defaultOutcome: "RESCHEDULE" },
+  { reason: "Customer cancelled", label: "Cancel order (customer doesn't want it)", outcomes: ["CANCEL"], defaultOutcome: "CANCEL" },
+  { reason: "Other", label: "Other (write your own reason)", outcomes: ["RETRY_TODAY", "RESCHEDULE", "RETURN", "CANCEL"], defaultOutcome: "RETURN" },
+];
+
+/** The failure reason a customer or partner may see: a driver's own words ("Other: …") stay internal. */
+export function publicFailureReason(reason: string | null): string | null {
+  if (!reason || reason.startsWith("Other")) return null;
+  return reason;
 }
 
 /** "Wed 24 Dec" for a YYYY-MM-DD key or a Date. */
@@ -130,7 +126,7 @@ export function attemptCustomerNote(outcome: AttemptOutcome, reason: string, day
     case "RETURN":
       return `We couldn't deliver${why}. Your order is going back to our depot and we'll be in touch`;
     case "CANCEL":
-      return `Order cancelled${why}`;
+      return reason === "Customer cancelled" ? "Order cancelled at your request" : `Order cancelled${why}`;
   }
 }
 

@@ -1,3 +1,4 @@
+import { publicFailureReason } from "@/lib/tracking";
 import { STATUS_LABELS, trackingUrl } from "@/lib/tracking";
 
 /** The shape third-party systems get back from /api/v1. Keep this stable — integrations depend on it. */
@@ -14,6 +15,8 @@ export function publicOrder(
     deliverySequence: number | null;
     recipientName: string | null;
     proofPhoto: string | null;
+    proofPhoto2?: string | null;
+    safePlace?: string | null;
     proofSignature: string | null;
     deliveredAt: Date | null;
     failureReason: string | null;
@@ -41,9 +44,16 @@ export function publicOrder(
     scheduledDate: o.route?.date ?? null,
     stopNumber: o.deliverySequence,
     proof: o.deliveredAt
-      ? { recipientName: o.recipientName, photoUrl: abs(o.proofPhoto), signatureUrl: abs(o.proofSignature), deliveredAt: o.deliveredAt }
+      ? {
+          recipientName: o.recipientName,
+          photoUrl: abs(o.proofPhoto),
+          photoUrls: [o.proofPhoto, o.proofPhoto2].filter(Boolean).map((p) => abs(p as string)),
+          signatureUrl: abs(o.proofSignature),
+          safePlace: o.safePlace ?? null,
+          deliveredAt: o.deliveredAt,
+        }
       : null,
-    failureReason: o.failureReason,
+    failureReason: publicFailureReason(o.failureReason),
     history: o.events?.map((e) => ({ status: e.status, note: e.note, at: e.createdAt })),
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,

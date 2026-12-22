@@ -23,6 +23,8 @@ interface TrackResult {
     longitude: number | null;
     deliverySequence: number | null;
     proofPhoto: string | null;
+    proofPhoto2: string | null;
+    safePlace: string | null;
     proofSignature: string | null;
     recipientName: string | null;
     deliveredAt: string | null;
@@ -379,13 +381,14 @@ function TrackInner() {
               <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-card">
                 <p className="font-bold text-slate-900 mb-1">Proof of delivery</p>
                 {result.order.recipientName && <p className="text-sm text-slate-600 mb-3">Received by {result.order.recipientName}</p>}
-                <div className="grid grid-cols-2 gap-3">
-                  {result.order.proofPhoto && (
-                    <a href={result.order.proofPhoto} target="_blank" rel="noreferrer">
+                {result.order.safePlace && <p className="text-sm text-slate-600 mb-3">Left in a safe place: {result.order.safePlace}</p>}
+                <div className="grid grid-cols-3 gap-3">
+                  {[result.order.proofPhoto, result.order.proofPhoto2].filter(Boolean).map((src, i) => (
+                    <a key={i} href={src!} target="_blank" rel="noreferrer">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={result.order.proofPhoto} alt="Your delivery" className="rounded-lg border border-slate-200 w-full aspect-square object-cover" />
+                      <img src={src!} alt={`Your delivery, photo ${i + 1}`} className="rounded-lg border border-slate-200 w-full aspect-square object-cover" />
                     </a>
-                  )}
+                  ))}
                   {result.order.proofSignature && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={result.order.proofSignature} alt="Signature" className="rounded-lg border border-slate-200 w-full aspect-square object-contain bg-white p-3" />

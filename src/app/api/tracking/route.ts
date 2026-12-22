@@ -1,4 +1,4 @@
-import { isDone } from "@/lib/tracking";
+import { isDone, publicFailureReason } from "@/lib/tracking";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { getCompanyDepot } from "@/lib/company";
@@ -33,6 +33,8 @@ export async function GET(req: NextRequest) {
       longitude: true,
       deliverySequence: true,
       proofPhoto: true,
+      proofPhoto2: true,
+      safePlace: true,
       proofSignature: true,
       recipientName: true,
       deliveredAt: true,
@@ -161,6 +163,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     order: {
       ...rest,
+      failureReason: publicFailureReason(rest.failureReason),
       driver: driver ? { name: driver.name.split(" ")[0] } : null,
     },
     live: { stopsBefore, eta, van, scheduledFor, path },

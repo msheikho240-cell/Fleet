@@ -101,9 +101,9 @@ export default function DriverDashboard() {
         id: o.id,
         lat: o.latitude,
         lng: o.longitude,
-        label: String(o.deliverySequence ?? i + 1),
+        label: String(i + 1),
         color: DONE.includes(o.status) ? statusStyle(o.status).hex : o.id === next?.id ? "#f5b400" : "#0e1b2a",
-        title: `${o.deliverySequence ?? i + 1}. ${o.customerName}`,
+        title: `${i + 1}. ${o.customerName}`,
         subtitle: `${o.postcode} · ${STATUS_LABELS[o.status]}`,
       });
     });
@@ -178,7 +178,7 @@ export default function DriverDashboard() {
           {next ? (
             <div className="bg-white rounded-xl border-2 border-signal-400 shadow-card p-5 mb-4">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold text-signal-700">Next stop · #{next.deliverySequence ?? "?"}</span>
+                <span className="text-xs font-bold text-signal-700">Next stop · #{stops.indexOf(next) + 1}</span>
                 <StatusBadge status={next.status} size="sm" />
               </div>
               <h2 className="text-xl font-bold text-slate-900">{next.customerName}</h2>
@@ -300,7 +300,7 @@ export default function DriverDashboard() {
                           className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0"
                           style={{ background: finished ? statusStyle(o.status).hex : o.id === next?.id ? "#f5b400" : "#0e1b2a", color: o.id === next?.id && !finished ? "#0e1b2a" : "#fff" }}
                         >
-                          {o.status === "DELIVERED" ? "✓" : o.status === "FAILED" ? "✕" : o.status === "CANCELLED" ? "–" : (o.deliverySequence ?? i + 1)}
+                          {o.status === "DELIVERED" ? "✓" : o.status === "FAILED" ? "✕" : o.status === "CANCELLED" ? "–" : i + 1}
                         </span>
                         <div className="flex-1 min-w-0">
                           <p className="font-semibold text-sm text-slate-900 truncate">{o.customerName}</p>

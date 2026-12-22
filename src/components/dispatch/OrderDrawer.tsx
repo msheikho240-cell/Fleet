@@ -24,6 +24,8 @@ interface FullOrder {
   sellingPrice: number | null;
   deliverySequence: number | null;
   proofPhoto: string | null;
+  proofPhoto2: string | null;
+  safePlace: string | null;
   proofSignature: string | null;
   recipientName: string | null;
   deliveredAt: string | null;
@@ -239,13 +241,14 @@ export default function OrderDrawer({
                 <section>
                   <p className="text-xs font-bold text-slate-500 mb-2">Proof of delivery</p>
                   {order.recipientName && <p className="text-sm text-slate-700 mb-2">Received by <b>{order.recipientName}</b></p>}
-                  <div className="grid grid-cols-2 gap-2">
-                    {order.proofPhoto && (
-                      <a href={order.proofPhoto} target="_blank" rel="noreferrer">
+                  {order.safePlace && <p className="text-sm text-slate-700 mb-2">Left in a safe place: <b>{order.safePlace}</b></p>}
+                  <div className="grid grid-cols-3 gap-2">
+                    {[order.proofPhoto, order.proofPhoto2].filter(Boolean).map((src, i) => (
+                      <a key={i} href={src!} target="_blank" rel="noreferrer">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={order.proofPhoto} alt="Delivery photo" className="rounded-lg border border-slate-200 aspect-square object-cover w-full" />
+                        <img src={src!} alt={`Delivery photo ${i + 1}`} className="rounded-lg border border-slate-200 aspect-square object-cover w-full" />
                       </a>
-                    )}
+                    ))}
                     {order.proofSignature && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={order.proofSignature} alt="Signature" className="rounded-lg border border-slate-200 bg-white aspect-square object-contain w-full p-2" />

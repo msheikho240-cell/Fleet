@@ -180,6 +180,10 @@ model Order {
 
   // Delivery proof
   proofPhoto       String?
+  /// Second delivery photo (two are required)
+  proofPhoto2      String?
+  /// Where the parcel was left when nobody could sign
+  safePlace        String?
   proofSignature   String?
   recipientName    String?
   outForDeliveryAt DateTime?

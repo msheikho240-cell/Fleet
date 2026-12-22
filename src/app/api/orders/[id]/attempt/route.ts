@@ -5,7 +5,7 @@ import { addNote, logEvent } from "@/lib/events";
 import { advanceRoute } from "@/lib/routes";
 import { localDateKey, parseLocalDate } from "@/lib/dates";
 import { saveImage, UploadError } from "@/lib/uploads";
-import { attemptCustomerMessage, attemptCustomerNote, isDone, type AttemptOutcome } from "@/lib/tracking";
+import { attemptCustomerMessage, attemptCustomerNote, CANT_DELIVER_OPTIONS, isDone, type AttemptOutcome } from "@/lib/tracking";
 
 const OUTCOMES: AttemptOutcome[] = ["RETRY_TODAY", "RESCHEDULE", "RETURN", "CANCEL"];
 
@@ -50,6 +50,16 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const photo = file instanceof File && file.size > 0 ? file : null;
 
   if (!reason) return NextResponse.json({ error: "Pick a reason" }, { status: 400 });
+  const option = CANT_DELIVER_OPTIONS.find((o) => o.reason === reason);
+  if (option && !option.outcomes.includes(outcome)) {
+    return NextResponse.json({ error: "That next step doesn't fit this reason" }, { status: 400 });
+  }
+  const isOther = reason === "Other";
+  if (isOther && comment.length < 3) {
+    return NextResponse.json({ error: "Write the reason" }, { status: 400 });
+  }
+  // The office sees the driver's own words for "Other"; the customer only ever sees the standard reasons
+  const officeReason = isOther ? `Other: ${comment}`.slice(0, 120) : reason;
   if (!OUTCOMES.includes(outcome)) return NextResponse.json({ error: "Pick what happens next" }, { status: 400 });
 
   let scheduledFor: Date | null = null;
@@ -77,7 +87,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
   const base = {
     attempts: { increment: 1 },
-    failureReason: reason,
+    failureReason: officeReason,
     outForDeliveryAt: null,
     ...(attemptPhoto ? { attemptPhoto } : {}),
   };
@@ -120,7 +130,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const updated = await prisma.order.update({ where: { id: order.id }, data });
 
   await logEvent(order.id, newStatus, attemptCustomerNote(outcome, reason, dateKey || undefined), session.name);
-  if (comment) await addNote(order.id, newStatus, comment, session.name);
+  if (comment) await addNote(order.id, newStatus, isOther ? `Reason: ${comment}` : comment, session.name);
   if (order.routeId) await advanceRoute(order.routeId);
 
   const firstName = order.customerName.split(" ")[0] || order.customerName;

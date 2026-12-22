@@ -3,97 +3,98 @@ import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
 import { logEvent } from "@/lib/events";
 import { advanceRoute } from "@/lib/routes";
+import { saveImage, UploadError } from "@/lib/uploads";
+import { isDone } from "@/lib/tracking";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 
-const IMAGE_EXT: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/jpg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "image/heic": "heic",
-  "image/heif": "heif",
-};
+const asFile = (v: FormDataEntryValue | null) => (v instanceof File && v.size > 0 ? v : null);
 
 /**
  * POST /api/orders/:id/proof — complete a delivery.
- * multipart form: photo (image file, optional), signature (PNG data URL, optional), recipientName (optional).
- * At least a photo or a signature is required.
+ * multipart form:
+ *   photo, photo2   two delivery photos (both required)
+ *   signature       PNG data URL of the customer's signature
+ *   safePlace       where it was left, when nobody was there to sign (replaces the signature)
+ *   recipientName   who took it in (optional)
  */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await authorize(req, "DRIVER");
   if (auth instanceof Response) return auth;
   const { session, companyId, isAdmin } = auth;
 
-  const { id } = params;
-
-  const order = await prisma.order.findFirst({ where: { id, companyId } });
-  if (!order) {
-    return NextResponse.json({ error: "Order not found" }, { status: 404 });
-  }
+  const order = await prisma.order.findFirst({ where: { id: params.id, companyId } });
+  if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
   if (!isAdmin && order.driverId !== session.userId) {
     return NextResponse.json({ error: "Not your order" }, { status: 403 });
   }
+  if (isDone(order.status)) {
+    return NextResponse.json({ error: "This stop is already finished" }, { status: 409 });
+  }
+
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    return NextResponse.json({ error: "Invalid form" }, { status: 400 });
+  }
+
+  const photo1 = asFile(form.get("photo"));
+  const photo2 = asFile(form.get("photo2"));
+  const signature = form.get("signature");
+  const sigData = typeof signature === "string" && signature.startsWith("data:image/png;base64,") ? signature : null;
+  const safePlace = String(form.get("safePlace") || "").trim().slice(0, 200) || null;
+  const recipientName = String(form.get("recipientName") || "").trim().slice(0, 120) || null;
+
+  if (!photo1 || !photo2) {
+    return NextResponse.json({ error: "Take both delivery photos" }, { status: 400 });
+  }
+  if (!sigData && !safePlace) {
+    return NextResponse.json({ error: "Get the customer's signature, or say where you left it" }, { status: 400 });
+  }
 
   try {
-    const formData = await req.formData();
-    const file = formData.get("photo");
-    const signature = formData.get("signature");
-    const recipientName = String(formData.get("recipientName") || "").trim().slice(0, 120) || null;
+    const base = `${order.trackingNumber}`;
+    const proofPhoto = await saveImage(photo1, "proofs", `${base}-1`);
+    const proofPhoto2 = await saveImage(photo2, "proofs", `${base}-2`);
 
-    const photo = file instanceof File && file.size > 0 ? file : null;
-    const sigData = typeof signature === "string" && signature.startsWith("data:image/png;base64,") ? signature : null;
-
-    if (!photo && !sigData) {
-      return NextResponse.json({ error: "Add a photo or a signature" }, { status: 400 });
-    }
-
-    const uploadDir = path.join(process.cwd(), "public", "uploads", "proofs");
-    await mkdir(uploadDir, { recursive: true });
-    const stamp = Date.now();
-
-    let proofPhoto: string | undefined;
-    if (photo) {
-      if (!photo.type.startsWith("image/")) {
-        return NextResponse.json({ error: "File must be an image" }, { status: 400 });
-      }
-      if (photo.size > 10 * 1024 * 1024) {
-        return NextResponse.json({ error: "File too large (max 10MB)" }, { status: 400 });
-      }
-      // Extension comes from the MIME type, never from the uploaded file name
-      const ext = IMAGE_EXT[photo.type] || "jpg";
-      const filename = `${order.trackingNumber}-${stamp}.${ext}`;
-      await writeFile(path.join(uploadDir, filename), Buffer.from(await photo.arrayBuffer()));
-      proofPhoto = `/uploads/proofs/${filename}`;
-    }
-
-    let proofSignature: string | undefined;
+    let proofSignature: string | null = null;
     if (sigData) {
       const buf = Buffer.from(sigData.slice("data:image/png;base64,".length), "base64");
       if (buf.length > 2 * 1024 * 1024) {
         return NextResponse.json({ error: "Signature too large" }, { status: 400 });
       }
-      const filename = `${order.trackingNumber}-${stamp}-signature.png`;
-      await writeFile(path.join(uploadDir, filename), buf);
+      const dir = path.join(process.cwd(), "public", "uploads", "proofs");
+      await mkdir(dir, { recursive: true });
+      const filename = `${base.replace(/[^A-Za-z0-9-]/g, "")}-${Date.now()}-signature.png`;
+      await writeFile(path.join(dir, filename), buf);
       proofSignature = `/uploads/proofs/${filename}`;
     }
 
     const updated = await prisma.order.update({
-      where: { id },
+      where: { id: order.id },
       data: {
-        ...(proofPhoto ? { proofPhoto } : {}),
-        ...(proofSignature ? { proofSignature } : {}),
+        proofPhoto,
+        proofPhoto2,
+        proofSignature,
+        safePlace: sigData ? null : safePlace,
         recipientName,
         status: "DELIVERED",
         deliveredAt: new Date(),
       },
     });
 
-    await logEvent(id, "DELIVERED", recipientName ? `Received by ${recipientName}` : "Delivered with photo proof");
+    const note = recipientName
+      ? `Received by ${recipientName}`
+      : !sigData && safePlace
+        ? `Left in a safe place: ${safePlace}`
+        : "Delivered and signed for";
+    await logEvent(order.id, "DELIVERED", note, session.name);
     if (order.routeId) await advanceRoute(order.routeId);
 
-    return NextResponse.json({ order: updated, proofUrl: proofPhoto });
+    return NextResponse.json({ order: updated });
   } catch (err) {
+    if (err instanceof UploadError) return NextResponse.json({ error: err.message }, { status: 400 });
     console.error("Upload error:", err);
     return NextResponse.json({ error: "Upload failed" }, { status: 500 });
   }
