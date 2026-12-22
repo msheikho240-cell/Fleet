@@ -3,6 +3,7 @@ import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
 import { geocodePostcode, normalisePostcode } from "@/lib/geo";
 import { logEvent } from "@/lib/events";
+import { parseLocalDate } from "@/lib/dates";
 import { z } from "zod";
 
 type Ctx = { params: { id: string } };
@@ -52,6 +53,10 @@ const updateSchema = z.object({
   sellingPrice: z.number().min(0).nullable().optional(),
   /** Take the order off its route and put it back in the pending pool. */
   unassign: z.boolean().optional(),
+  /** Bring a failed or cancelled order back for a new delivery. */
+  reopen: z.boolean().optional(),
+  /** Earliest delivery day, YYYY-MM-DD, or null for "any day". */
+  scheduledFor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 
 // PATCH /api/orders/:id — edit details or unassign (admin)
@@ -65,8 +70,9 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     const existing = await prisma.order.findFirst({ where: { id: params.id, companyId } });
     if (!existing) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
-    const { unassign, ...fields } = body;
+    const { unassign, reopen, scheduledFor, ...fields } = body;
     const data: Record<string, unknown> = { ...fields };
+    if (scheduledFor !== undefined) data.scheduledFor = scheduledFor ? parseLocalDate(scheduledFor) : null;
 
     if (fields.postcode) {
       const pc = normalisePostcode(fields.postcode);
@@ -78,16 +84,22 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       }
     }
 
-    if (unassign) {
+    if (reopen && !["FAILED", "CANCELLED"].includes(existing.status)) {
+      return NextResponse.json({ error: "Only failed or cancelled orders can be reopened" }, { status: 400 });
+    }
+
+    if (unassign || reopen) {
       data.routeId = null;
       data.driverId = null;
       data.deliverySequence = null;
       data.status = "PENDING";
       data.outForDeliveryAt = null;
     }
+    if (reopen) data.cancelledAt = null;
 
     const order = await prisma.order.update({ where: { id: params.id }, data });
-    if (unassign) await logEvent(order.id, "PENDING", "Removed from route");
+    if (reopen) await logEvent(order.id, "PENDING", "We're arranging a new delivery for you", auth.session.name);
+    else if (unassign) await logEvent(order.id, "PENDING", "Removed from route", auth.session.name);
 
     return NextResponse.json({ order });
   } catch (err) {

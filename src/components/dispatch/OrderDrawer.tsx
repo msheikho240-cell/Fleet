@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { formatMoney, STATUS_LABELS, statusStyle, trackingUrl } from "@/lib/tracking";
-import { api, btnDanger, btnSecondary, ICON, Icon, Spinner, StatusBadge, Stars } from "@/components/ui/kit";
+import { formatDay, formatMoney, STATUS_LABELS, statusStyle, trackingUrl } from "@/lib/tracking";
+import { localDateKey } from "@/lib/dates";
+import { api, btnDanger, btnPrimary, btnSecondary, ICON, Icon, Spinner, StatusBadge, Stars } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import { whatsappLink } from "@/components/driver/nav-links";
 import { WhatsAppIcon } from "@/components/driver/icons";
@@ -27,13 +28,16 @@ interface FullOrder {
   recipientName: string | null;
   deliveredAt: string | null;
   failureReason: string | null;
+  scheduledFor: string | null;
+  attempts: number;
+  attemptPhoto: string | null;
   rating: number | null;
   feedback: string | null;
   createdAt: string;
   driver: { id: string; name: string; phone: string | null } | null;
   route: { id: string; name: string; date: string } | null;
   services: { id: string; name: string; price: number }[];
-  events: { id: string; status: string; note: string | null; createdAt: string }[];
+  events: { id: string; status: string; note: string | null; kind: string; author: string | null; createdAt: string }[];
 }
 
 export default function OrderDrawer({
@@ -50,6 +54,7 @@ export default function OrderDrawer({
   const [order, setOrder] = useState<FullOrder | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [note, setNote] = useState("");
 
   const load = useCallback(() => {
     api<{ order: FullOrder }>(`/api/orders/${orderId}`)
@@ -80,6 +85,34 @@ export default function OrderDrawer({
       onChanged();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const patch = async (json: Record<string, unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await api(`/api/orders/${orderId}`, { method: "PATCH", json });
+      toast(done);
+      load();
+      onChanged();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addNote = async () => {
+    if (!note.trim()) return;
+    setBusy(true);
+    try {
+      await api(`/api/orders/${orderId}/notes`, { method: "POST", json: { text: note.trim() } });
+      setNote("");
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not add note", "error");
     } finally {
       setBusy(false);
     }
@@ -221,9 +254,57 @@ export default function OrderDrawer({
                 </section>
               )}
 
-              {order.failureReason && order.status === "FAILED" && (
-                <section className="bg-red-50 border border-red-100 text-red-700 rounded-lg px-4 py-3 text-sm">
-                  <b>Failed:</b> {order.failureReason}
+              {/* Missed delivery */}
+              {(order.attempts > 0 || ["FAILED", "CANCELLED"].includes(order.status)) && (
+                <section className={`rounded-lg border px-4 py-3 text-sm space-y-2 ${order.status === "CANCELLED" ? "bg-slate-50 border-slate-200" : "bg-red-50/70 border-red-100"}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">
+                        {order.status === "CANCELLED"
+                          ? "Cancelled"
+                          : order.status === "FAILED"
+                            ? "Couldn't deliver, back to depot"
+                            : order.status === "DELIVERED"
+                              ? "Delivered after a missed attempt"
+                              : "Missed delivery"}
+                      </p>
+                      {order.failureReason && <p className="text-slate-600">{order.failureReason}</p>}
+                    </div>
+                    {order.attempts > 0 && (
+                      <span className="text-[11px] font-semibold bg-white border border-red-100 text-red-700 rounded-md px-2 py-0.5 whitespace-nowrap">
+                        {order.attempts} failed attempt{order.attempts === 1 ? "" : "s"}
+                      </span>
+                    )}
+                  </div>
+                  {order.attemptPhoto && (
+                    <a href={order.attemptPhoto} target="_blank" rel="noreferrer" className="block">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={order.attemptPhoto} alt="Photo from the delivery attempt" className="rounded-lg border border-slate-200 max-h-48 w-full object-cover" />
+                    </a>
+                  )}
+                </section>
+              )}
+
+              {/* Delivery day for orders waiting to be planned */}
+              {order.status === "PENDING" && (
+                <section className="flex items-center justify-between gap-3 text-sm border border-slate-200 rounded-lg px-4 py-3">
+                  <div>
+                    <p className="font-semibold text-slate-800">Delivery day</p>
+                    <p className="text-xs text-slate-500">
+                      {order.scheduledFor ? `${order.attempts > 0 ? "Rebooked" : "Booked"} for ${formatDay(order.scheduledFor)}` : "Any day"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="date"
+                      min={localDateKey()}
+                      value={order.scheduledFor ? localDateKey(new Date(order.scheduledFor)) : ""}
+                      onChange={(e) => patch({ scheduledFor: e.target.value || null }, e.target.value ? `Booked for ${formatDay(e.target.value)}` : "Delivery day cleared")}
+                      disabled={busy}
+                      className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-sm"
+                      aria-label="Delivery day"
+                    />
+                  </div>
                 </section>
               )}
 
@@ -239,15 +320,45 @@ export default function OrderDrawer({
                 <p className="text-xs font-bold text-slate-500 mb-3">History</p>
                 <ol className="relative border-l-2 border-slate-100 ml-2 space-y-4">
                   {order.events.length === 0 && <li className="ml-5 text-sm text-slate-400">Created {new Date(order.createdAt).toLocaleString("en-GB")}</li>}
-                  {order.events.map((e) => (
-                    <li key={e.id} className="ml-5">
-                      <span className="absolute -left-[7px] w-3 h-3 rounded-full ring-4 ring-white" style={{ background: statusStyle(e.status).hex }} />
-                      <p className="text-sm font-semibold text-slate-800">{STATUS_LABELS[e.status]}</p>
-                      {e.note && <p className="text-xs text-slate-500">{e.note}</p>}
-                      <p className="text-[11px] text-slate-400">{new Date(e.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</p>
-                    </li>
-                  ))}
+                  {order.events.map((e) =>
+                    e.kind === "NOTE" ? (
+                      <li key={e.id} className="ml-5">
+                        <span className="absolute -left-[7px] w-3 h-3 rounded-full ring-4 ring-white bg-ink" />
+                        <div className="bg-paper border border-slate-200 rounded-lg px-3 py-2">
+                          <p className="text-sm text-slate-800 whitespace-pre-line">{e.note}</p>
+                          <p className="text-[11px] text-slate-500 mt-1">
+                            {e.author || "Team"} · {new Date(e.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+                          </p>
+                        </div>
+                      </li>
+                    ) : (
+                      <li key={e.id} className="ml-5">
+                        <span className="absolute -left-[7px] w-3 h-3 rounded-full ring-4 ring-white" style={{ background: statusStyle(e.status).hex }} />
+                        <p className="text-sm font-semibold text-slate-800">{STATUS_LABELS[e.status]}</p>
+                        {e.note && <p className="text-xs text-slate-500">{e.note}</p>}
+                        <p className="text-[11px] text-slate-400">
+                          {new Date(e.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+                          {e.author ? ` · ${e.author}` : ""}
+                        </p>
+                      </li>
+                    )
+                  )}
                 </ol>
+                <div className="mt-4">
+                  <textarea
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    rows={2}
+                    maxLength={1000}
+                    placeholder="Add a note for the team (the customer won't see it)"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-brand-500 outline-none resize-none"
+                  />
+                  {note.trim() && (
+                    <button onClick={addNote} disabled={busy} className={`${btnSecondary} mt-2`}>
+                      Add note
+                    </button>
+                  )}
+                </div>
               </section>
             </div>
 
@@ -269,7 +380,7 @@ export default function OrderDrawer({
                 <button onClick={() => onEdit(order)} className={btnSecondary} disabled={busy}>
                   <Icon d={ICON.cog} className="w-4 h-4" /> Edit details
                 </button>
-                {order.route && !["DELIVERED"].includes(order.status) ? (
+                {order.route && !["DELIVERED", "FAILED", "CANCELLED"].includes(order.status) ? (
                   <button onClick={unassign} className={btnSecondary} disabled={busy}>
                     <Icon d={ICON.back} className="w-4 h-4" /> Back to Pending
                   </button>
@@ -277,6 +388,11 @@ export default function OrderDrawer({
                   <span />
                 )}
               </div>
+              {["FAILED", "CANCELLED"].includes(order.status) && (
+                <button onClick={() => patch({ reopen: true }, "Back in Pending for a new delivery")} disabled={busy} className={`${btnPrimary} w-full`}>
+                  <Icon d={ICON.back} className="w-4 h-4" /> Reopen for a new delivery
+                </button>
+              )}
               <button onClick={remove} disabled={busy} className={`${btnDanger} w-full`}>
                 <Icon d={ICON.trash} className="w-4 h-4" />
                 {confirmDelete ? "Tap again to delete permanently" : "Delete order"}

@@ -34,7 +34,12 @@ export const ORDER_STATUSES = [
   "OUT_FOR_DELIVERY",
   "DELIVERED",
   "FAILED",
+  "CANCELLED",
 ] as const;
+
+/** Stops that are finished for the day: nothing more for the driver to do. */
+export const DONE_STATUSES = ["DELIVERED", "FAILED", "CANCELLED"];
+export const isDone = (status: string) => DONE_STATUSES.includes(status);
 
 /**
  * Status labels for display.
@@ -46,6 +51,7 @@ export const STATUS_LABELS: Record<string, string> = {
   OUT_FOR_DELIVERY: "Out for Delivery",
   DELIVERED: "Delivered",
   FAILED: "Failed",
+  CANCELLED: "Cancelled",
 };
 
 export const STATUS_STYLES: Record<string, { bg: string; text: string; dot: string; hex: string }> = {
@@ -55,6 +61,7 @@ export const STATUS_STYLES: Record<string, { bg: string; text: string; dot: stri
   OUT_FOR_DELIVERY: { bg: "bg-signal-100", text: "text-signal-700", dot: "bg-signal-500", hex: "#f5b400" },
   DELIVERED: { bg: "bg-brand-50", text: "text-brand-800", dot: "bg-brand-600", hex: "#0b7a5c" },
   FAILED: { bg: "bg-red-50", text: "text-red-700", dot: "bg-red-500", hex: "#dc2626" },
+  CANCELLED: { bg: "bg-slate-100", text: "text-slate-500", dot: "bg-slate-500", hex: "#64748b" },
 };
 
 export function statusStyle(status: string) {
@@ -71,12 +78,76 @@ export const AVAILABLE_SERVICES = [
 
 export const FAILURE_REASONS = [
   "No answer",
-  "Wrong address",
-  "Refused by customer",
-  "Access issue",
-  "Item damaged",
   "Customer asked to rebook",
+  "Wrong address",
+  "Access issue",
+  "Refused by customer",
+  "Customer cancelled",
+  "Item damaged",
+  "Ran out of time",
+  "Other",
 ];
+
+/** What happens to a stop the driver couldn't deliver. */
+export type AttemptOutcome = "RETRY_TODAY" | "RESCHEDULE" | "RETURN" | "CANCEL";
+
+export const ATTEMPT_OUTCOMES: { id: AttemptOutcome; label: string; hint: string }[] = [
+  { id: "RETRY_TODAY", label: "Try again later today", hint: "Moves to the end of your route" },
+  { id: "RESCHEDULE", label: "Rebook for another day", hint: "Goes back to the office with the new date" },
+  { id: "RETURN", label: "Bring back to depot", hint: "The office decides what happens next" },
+  { id: "CANCEL", label: "Cancel the order", hint: "Customer doesn't want it any more" },
+];
+
+/** A sensible first choice for each reason; the driver can still change it. */
+export function suggestedOutcome(reason: string): AttemptOutcome {
+  switch (reason) {
+    case "No answer":
+      return "RETRY_TODAY";
+    case "Customer asked to rebook":
+    case "Ran out of time":
+      return "RESCHEDULE";
+    case "Customer cancelled":
+      return "CANCEL";
+    default:
+      return "RETURN";
+  }
+}
+
+/** "Wed 24 Dec" for a YYYY-MM-DD key or a Date. */
+export function formatDay(d: string | Date): string {
+  const date = typeof d === "string" ? new Date(`${d.slice(0, 10)}T12:00:00`) : d;
+  return date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
+
+/** The line the customer sees in their tracking timeline for a missed delivery. */
+export function attemptCustomerNote(outcome: AttemptOutcome, reason: string, day?: string): string {
+  const why = reason && reason !== "Other" ? ` (${reason.toLowerCase()})` : "";
+  switch (outcome) {
+    case "RETRY_TODAY":
+      return `We tried to deliver${why}. We'll try again later today`;
+    case "RESCHEDULE":
+      return `Delivery rebooked for ${day ? formatDay(day) : "another day"}${why}`;
+    case "RETURN":
+      return `We couldn't deliver${why}. Your order is going back to our depot and we'll be in touch`;
+    case "CANCEL":
+      return `Order cancelled${why}`;
+  }
+}
+
+/** Ready-to-send WhatsApp/SMS text for the driver after a missed delivery. */
+export function attemptCustomerMessage(outcome: AttemptOutcome, firstName: string, company: string, day?: string): string {
+  const hi = `Hi ${firstName}, it's your ${company} driver.`;
+  switch (outcome) {
+    case "RETRY_TODAY":
+      return `${hi} I came by with your order but couldn't deliver it. I'll try again later today. Reply here if there's a better time or a safe place to leave it.`;
+    case "RESCHEDULE":
+      return `${hi} Sorry I couldn't deliver your order today. It's now booked for ${day ? formatDay(day) : "another day"}. Reply here if that day doesn't suit you.`;
+    case "RETURN":
+      return `${hi} I came by with your order but couldn't deliver it, so it's going back to our depot. The office will be in touch to arrange a new time.`;
+    case "CANCEL":
+      return `${hi} As requested, your order has been cancelled and is going back to our depot.`;
+  }
+}
 
 export function formatMoney(n: number | null | undefined): string {
   if (n == null) return "—";

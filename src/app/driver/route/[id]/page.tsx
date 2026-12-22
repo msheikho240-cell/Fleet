@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FAILURE_REASONS, formatMoney, trackingUrl } from "@/lib/tracking";
+import {
+  ATTEMPT_OUTCOMES,
+  FAILURE_REASONS,
+  formatDay,
+  formatMoney,
+  suggestedOutcome,
+  trackingUrl,
+  type AttemptOutcome,
+} from "@/lib/tracking";
+import { localDateKey } from "@/lib/dates";
 import { api, ICON, Icon, PageLoader, Spinner, StatusBadge } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import SignaturePad, { type SignaturePadHandle } from "@/components/ui/SignaturePad";
@@ -29,6 +38,10 @@ interface Order {
   proofSignature: string | null;
   recipientName: string | null;
   failureReason: string | null;
+  attempts: number;
+  attemptPhoto: string | null;
+  scheduledFor: string | null;
+  events: { id: string; status: string; note: string | null; kind: string; author: string | null; createdAt: string }[];
   services: { id: string; name: string; price: number; notes: string | null }[];
   route: { id: string; name: string; orders: { id: string; deliverySequence: number | null; status: string }[] } | null;
 }
@@ -56,6 +69,13 @@ export default function StopPage({ params }: { params: { id: string } }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"view" | "deliver" | "fail">("view");
+  const [outcome, setOutcome] = useState<AttemptOutcome | null>(null);
+  const [rebookDay, setRebookDay] = useState("");
+  const [attemptPhoto, setAttemptPhoto] = useState<File | null>(null);
+  const [attemptPhotoUrl, setAttemptPhotoUrl] = useState<string | null>(null);
+  const [result, setResult] = useState<{ outcome: AttemptOutcome; message: string; day?: string; nextId?: string } | null>(null);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [noteText, setNoteText] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [recipient, setRecipient] = useState("");
@@ -63,6 +83,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
   const [reason, setReason] = useState("");
   const [reasonNote, setReasonNote] = useState("");
   const sig = useRef<SignaturePadHandle>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
   useLocationSharing(true);
 
   const load = useCallback(() => {
@@ -72,6 +93,18 @@ export default function StopPage({ params }: { params: { id: string } }) {
   }, [id]);
 
   useEffect(load, [load]);
+  // Opened from the dashboard's "Deliver" / "Can't deliver" buttons
+  useEffect(() => {
+    const action = new URLSearchParams(window.location.search).get("do");
+    if (action === "fail" || action === "deliver") setMode(action);
+  }, []);
+  useEffect(() => () => {
+    if (attemptPhotoUrl) URL.revokeObjectURL(attemptPhotoUrl);
+  }, [attemptPhotoUrl]);
+  // Bring the "let the customer know" panel into view once a missed delivery is saved
+  useEffect(() => {
+    if (result) resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [result]);
   useEffect(() => () => {
     if (photoUrl) URL.revokeObjectURL(photoUrl);
   }, [photoUrl]);
@@ -99,7 +132,8 @@ export default function StopPage({ params }: { params: { id: string } }) {
   };
 
   const goNext = () => {
-    if (nextStop) router.replace(`/driver/route/${nextStop.id}`);
+    const nextId = result ? result.nextId : nextStop?.id;
+    if (nextId) router.replace(`/driver/route/${nextId}`);
     else router.replace("/driver/dashboard");
   };
 
@@ -135,14 +169,70 @@ export default function StopPage({ params }: { params: { id: string } }) {
     }
   };
 
+  const pickReason = (r: string) => {
+    setReason(r);
+    // Suggest what happens next, unless the driver already chose
+    if (!outcome || outcome === suggestedOutcome(reason)) setOutcome(suggestedOutcome(r));
+  };
+
+  const onAttemptPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setAttemptPhoto(f);
+    if (attemptPhotoUrl) URL.revokeObjectURL(attemptPhotoUrl);
+    setAttemptPhotoUrl(URL.createObjectURL(f));
+  };
+
   const fail = async () => {
-    const text = [reason, reasonNote.trim()].filter(Boolean).join(" — ");
-    if (!text) return toast("Pick a reason", "error");
-    if (await setStatus("FAILED", text)) {
-      toast("Marked as failed");
-      goNext();
+    if (!reason) return toast("Pick a reason", "error");
+    if (!outcome) return toast("Pick what happens next", "error");
+    if (outcome === "RESCHEDULE" && !rebookDay) return toast("Pick the new delivery day", "error");
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append("reason", reason);
+      fd.append("outcome", outcome);
+      if (outcome === "RESCHEDULE") fd.append("date", rebookDay);
+      if (reasonNote.trim()) fd.append("comment", reasonNote.trim());
+      if (attemptPhoto) {
+        const blob = await compressImage(attemptPhoto);
+        fd.append("photo", blob, "attempt.jpg");
+      }
+      const d = await api<{ customerMessage: string }>(`/api/orders/${id}/attempt`, { method: "POST", body: fd });
+      // Remember the next stop now: a rebooked order leaves the route when we reload it
+      setResult({ outcome, message: d.customerMessage, day: outcome === "RESCHEDULE" ? rebookDay : undefined, nextId: nextStop?.id });
+      setMode("view");
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not save — check your signal and try again", "error");
+    } finally {
+      setBusy(false);
     }
   };
+
+  const saveNote = async () => {
+    if (!noteText.trim()) return;
+    setBusy(true);
+    try {
+      await api(`/api/orders/${id}/notes`, { method: "POST", json: { text: noteText.trim() } });
+      setNoteText("");
+      setNoteOpen(false);
+      toast("Note saved for the office");
+      load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not save note", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Next three days for quick rebooking
+  const quickDays = [1, 2, 3].map((n) => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    return localDateKey(d);
+  });
+  const notes = order.events.filter((e) => e.kind === "NOTE");
 
   const link = trackingUrl(order.trackingNumber, order.postcode);
   const firstName = order.customerName.split(" ")[0];
@@ -239,8 +329,46 @@ export default function StopPage({ params }: { params: { id: string } }) {
         </div>
       </div>
 
+      {/* After a missed delivery: tell the customer, then move on */}
+      {result && (
+        <div ref={resultRef} className="scroll-mt-20 bg-white rounded-xl border border-slate-200 shadow-card p-5 space-y-4 animate-slide-up">
+          <div>
+            <p className="text-xs font-semibold text-slate-500">Saved</p>
+            <h2 className="text-lg font-bold text-slate-900">
+              {result.outcome === "RETRY_TODAY" && "Moved to the end of your route"}
+              {result.outcome === "RESCHEDULE" && `Rebooked for ${formatDay(result.day || "")}`}
+              {result.outcome === "RETURN" && "Bring it back to the depot"}
+              {result.outcome === "CANCEL" && "Order cancelled. Bring it back to the depot"}
+            </h2>
+            <p className="text-sm text-slate-500 mt-1">The office can see the reason{reasonNote.trim() ? " and your note" : ""}.</p>
+          </div>
+          {order.customerPhone && (
+            <div>
+              <p className="text-sm font-semibold text-slate-700 mb-2">Let {firstName} know</p>
+              <p className="text-sm text-slate-600 bg-paper border border-slate-200 rounded-lg px-3 py-2.5 mb-2">{result.message}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href={whatsappLink(order.customerPhone, result.message)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center justify-center gap-2 py-3 rounded-lg border border-slate-200 text-ink font-semibold text-sm active:bg-paper"
+                >
+                  <WhatsAppIcon /> WhatsApp
+                </a>
+                <a href={smsLink(order.customerPhone, result.message)} className="flex items-center justify-center gap-2 py-3 rounded-lg border border-slate-200 text-ink font-semibold text-sm active:bg-paper">
+                  <Icon d={ICON.phone} className="w-5 h-5" /> Text
+                </a>
+              </div>
+            </div>
+          )}
+          <button onClick={goNext} className="w-full py-4 rounded-xl bg-ink text-white font-bold">
+            {result.nextId ? "Next stop →" : "Back to all stops"}
+          </button>
+        </div>
+      )}
+
       {/* Actions */}
-      {active && mode === "view" && (
+      {!result && active && mode === "view" && (
         <div className="space-y-3">
           {order.status !== "OUT_FOR_DELIVERY" && (
             <button
@@ -272,7 +400,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-lg text-slate-900">Proof of delivery</h2>
             <button onClick={() => setMode("view")} className="text-sm text-slate-500">
-              Cancel
+              Back
             </button>
           </div>
 
@@ -322,41 +450,151 @@ export default function StopPage({ params }: { params: { id: string } }) {
         </div>
       )}
 
-      {active && mode === "fail" && (
-        <div className="bg-white rounded-xl border border-red-200 shadow-card p-5 space-y-4 animate-slide-up">
+      {!result && active && mode === "fail" && (
+        <div className="bg-white rounded-xl border border-red-200 shadow-card p-5 space-y-5 animate-slide-up">
           <div className="flex items-center justify-between">
-            <h2 className="font-bold text-lg text-slate-900">Why couldn&apos;t you deliver?</h2>
+            <h2 className="font-bold text-lg text-slate-900">Couldn&apos;t deliver</h2>
             <button onClick={() => setMode("view")} className="text-sm text-slate-500">
-              Cancel
+              Back
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            {FAILURE_REASONS.map((r) => (
-              <button
-                key={r}
-                onClick={() => setReason(r)}
-                className={`py-3 px-3 rounded-lg text-sm font-semibold border-2 text-left ${reason === r ? "border-red-500 bg-red-50 text-red-700" : "border-slate-200 text-slate-700"}`}
-              >
-                {r}
-              </button>
-            ))}
+
+          <div>
+            <p className="text-sm font-semibold text-slate-700 mb-2">1. What happened?</p>
+            <div className="grid grid-cols-2 gap-2">
+              {FAILURE_REASONS.map((r) => (
+                <button
+                  key={r}
+                  onClick={() => pickReason(r)}
+                  className={`py-3 px-3 rounded-lg text-sm font-semibold border-2 text-left ${reason === r ? "border-red-500 bg-red-50 text-red-700" : "border-slate-200 text-slate-700"}`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
           </div>
-          <input
-            value={reasonNote}
-            onChange={(e) => setReasonNote(e.target.value)}
-            placeholder="Anything else? (optional)"
-            className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-red-400 outline-none"
-          />
-          <button onClick={fail} disabled={busy || (!reason && !reasonNote.trim())} className="w-full py-4 rounded-xl bg-red-600 text-white font-bold disabled:opacity-40">
-            {busy ? "Saving…" : "Mark as failed"}
+
+          <div>
+            <p className="text-sm font-semibold text-slate-700 mb-2">2. What happens next?</p>
+            <div className="space-y-2">
+              {ATTEMPT_OUTCOMES.map((o) => (
+                <button
+                  key={o.id}
+                  onClick={() => setOutcome(o.id)}
+                  className={`w-full flex items-start gap-3 text-left px-3.5 py-3 rounded-lg border-2 ${
+                    outcome === o.id ? (o.id === "CANCEL" ? "border-red-500 bg-red-50" : "border-ink bg-paper") : "border-slate-200"
+                  }`}
+                >
+                  <span
+                    className={`mt-0.5 w-4 h-4 rounded-full border-2 flex-shrink-0 ${
+                      outcome === o.id ? (o.id === "CANCEL" ? "border-red-500 bg-red-500" : "border-ink bg-ink") : "border-slate-300"
+                    }`}
+                  />
+                  <span>
+                    <span className={`block font-semibold text-sm ${o.id === "CANCEL" ? "text-red-700" : "text-slate-900"}`}>{o.label}</span>
+                    <span className="block text-xs text-slate-500">{o.hint}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+            {outcome === "RESCHEDULE" && (
+              <div className="mt-3 p-3 bg-paper rounded-lg border border-slate-200">
+                <p className="text-xs font-semibold text-slate-600 mb-2">New delivery day</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {quickDays.map((d, i) => (
+                    <button
+                      key={d}
+                      onClick={() => setRebookDay(d)}
+                      className={`py-2.5 rounded-lg text-sm font-semibold border-2 ${rebookDay === d ? "border-ink bg-ink text-white" : "border-slate-200 bg-white text-slate-700"}`}
+                    >
+                      {i === 0 ? "Tomorrow" : formatDay(d).split(" ").slice(0, 2).join(" ")}
+                    </button>
+                  ))}
+                </div>
+                <label className="flex items-center justify-between gap-3 mt-2 text-sm text-slate-600">
+                  Another day
+                  <input
+                    type="date"
+                    min={localDateKey()}
+                    value={quickDays.includes(rebookDay) ? "" : rebookDay}
+                    onChange={(e) => setRebookDay(e.target.value)}
+                    className="px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <p className="text-sm font-semibold text-slate-700 mb-2">3. Photo (optional)</p>
+            {attemptPhotoUrl ? (
+              <div className="relative">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={attemptPhotoUrl} alt="Delivery attempt" className="w-full max-h-56 object-cover rounded-xl border border-slate-200" />
+                <label className="absolute bottom-3 right-3 bg-white/90 backdrop-blur text-sm font-semibold px-3 py-1.5 rounded-lg cursor-pointer">
+                  Retake
+                  <input type="file" accept="image/*" capture="environment" onChange={onAttemptPhoto} className="hidden" />
+                </label>
+              </div>
+            ) : (
+              <label className="flex items-center justify-center gap-2 py-4 rounded-xl border-2 border-dashed border-slate-200 text-slate-600 font-semibold cursor-pointer active:scale-[0.99]">
+                <Icon d={ICON.camera} className="w-6 h-6" />
+                Photo of the door or building
+                <input type="file" accept="image/*" capture="environment" onChange={onAttemptPhoto} className="hidden" />
+              </label>
+            )}
+            <p className="text-xs text-slate-500 mt-1.5">Shows you were there if the customer says nobody came.</p>
+          </div>
+
+          <div>
+            <p className="text-sm font-semibold text-slate-700 mb-2">4. Note for the office (optional)</p>
+            <textarea
+              value={reasonNote}
+              onChange={(e) => setReasonNote(e.target.value)}
+              rows={3}
+              maxLength={1000}
+              placeholder="e.g. Knocked twice, called, no answer. Neighbour says they're back after 5pm."
+              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-red-400 outline-none resize-none"
+            />
+            <p className="text-xs text-slate-500 mt-1">Only your office sees this, not the customer.</p>
+          </div>
+
+          <button
+            onClick={fail}
+            disabled={busy || !reason || !outcome || (outcome === "RESCHEDULE" && !rebookDay)}
+            className={`w-full py-4 rounded-xl text-white font-bold disabled:opacity-40 flex items-center justify-center gap-2 ${outcome === "CANCEL" ? "bg-red-600" : "bg-ink"}`}
+          >
+            {busy && <Spinner className="w-5 h-5 text-white" />}
+            {busy
+              ? "Saving…"
+              : outcome === "RETRY_TODAY"
+                ? "Try again later today"
+                : outcome === "RESCHEDULE"
+                  ? rebookDay
+                    ? `Rebook for ${formatDay(rebookDay)}`
+                    : "Pick a day to rebook"
+                  : outcome === "RETURN"
+                    ? "Bring back to depot"
+                    : outcome === "CANCEL"
+                      ? "Cancel this order"
+                      : "Save"}
           </button>
         </div>
       )}
 
       {!active && (
         <div className="bg-white rounded-xl border border-slate-200 shadow-card p-5 space-y-3">
-          {order.status === "FAILED" ? (
-            <p className="text-red-700 font-semibold">Not delivered: {order.failureReason}</p>
+          {order.status === "FAILED" || order.status === "CANCELLED" ? (
+            <div>
+              <p className="text-red-700 font-semibold">
+                {order.status === "CANCELLED" ? "Cancelled" : "Not delivered"}: {order.failureReason}
+              </p>
+              <p className="text-sm text-slate-500 mt-0.5">Bring it back to the depot.</p>
+              {order.attemptPhoto && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={order.attemptPhoto} alt="Delivery attempt" className="mt-3 rounded-lg border border-slate-200 max-h-48 w-full object-cover" />
+              )}
+            </div>
           ) : (
             <>
               <p className="font-bold text-brand-800">Delivered{order.recipientName ? ` — received by ${order.recipientName}` : ""}</p>
@@ -376,6 +614,54 @@ export default function StopPage({ params }: { params: { id: string } }) {
             <button onClick={goNext} className="w-full py-3.5 rounded-xl bg-brand-600 text-white font-bold">
               Next stop →
             </button>
+          )}
+        </div>
+      )}
+
+      {/* Notes for the office: any time, any stop */}
+      {mode === "view" && (
+        <div className="mt-4 bg-white rounded-xl border border-slate-200 shadow-card p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="font-bold text-slate-900">Notes for the office</h2>
+            {!noteOpen && (
+              <button onClick={() => setNoteOpen(true)} className="text-sm font-semibold text-brand-700">
+                + Add note
+              </button>
+            )}
+          </div>
+          {notes.length === 0 && !noteOpen && <p className="text-sm text-slate-500 mt-1">Gate code, parking, anything the office should know.</p>}
+          {notes.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {notes.map((n) => (
+                <li key={n.id} className="bg-paper border border-slate-200 rounded-lg px-3 py-2">
+                  <p className="text-sm text-slate-800 whitespace-pre-line">{n.note}</p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {n.author || "Team"} · {new Date(n.createdAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          {noteOpen && (
+            <div className="mt-3 space-y-2">
+              <textarea
+                value={noteText}
+                onChange={(e) => setNoteText(e.target.value)}
+                rows={3}
+                maxLength={1000}
+                autoFocus
+                placeholder="e.g. Customer asked us to call 10 minutes before"
+                className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-brand-500 outline-none resize-none"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <button onClick={() => { setNoteOpen(false); setNoteText(""); }} className="py-3 rounded-lg border border-slate-200 font-semibold text-slate-600">
+                  Cancel
+                </button>
+                <button onClick={saveNote} disabled={busy || !noteText.trim()} className="py-3 rounded-lg bg-ink text-white font-semibold disabled:opacity-40">
+                  Save note
+                </button>
+              </div>
+            </div>
           )}
         </div>
       )}

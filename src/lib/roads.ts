@@ -31,7 +31,7 @@ async function getJson(url: string, init: RequestInit = {}, ms = 9000): Promise<
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
   try {
-    const res = await fetch(url, { ...init, signal: ctrl.signal, cache: "no-store", headers: { "User-Agent": "FleetDash/1.0", ...(init.headers || {}) } });
+    const res = await fetch(url, { ...init, signal: ctrl.signal, cache: "no-store", headers: { "User-Agent": "JOCourier/1.0", ...(init.headers || {}) } });
     if (!res.ok) return null;
     return await res.json();
   } catch {

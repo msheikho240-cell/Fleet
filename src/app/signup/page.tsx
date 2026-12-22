@@ -7,7 +7,7 @@ import { TRIAL_DAYS } from "@/lib/plans";
 import { Spinner } from "@/components/ui/kit";
 import AuthAside from "@/components/ui/AuthAside";
 
-const APP = process.env.NEXT_PUBLIC_APP_NAME || "FleetDash";
+const APP = process.env.NEXT_PUBLIC_APP_NAME || "JO Courier";
 
 export default function SignupPage() {
   const router = useRouter();

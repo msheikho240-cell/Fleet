@@ -1,4 +1,4 @@
-# FleetDash
+# JO Courier
 
 Delivery management for companies with their own vans: dispatch, route optimisation, a driver app,
 live customer tracking, analytics — and multi-company (SaaS) subscriptions with a third-party API.

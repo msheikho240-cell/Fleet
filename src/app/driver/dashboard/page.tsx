@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { localDateKey } from "@/lib/dates";
-import { STATUS_LABELS, statusStyle } from "@/lib/tracking";
+import { DONE_STATUSES, STATUS_LABELS, statusStyle } from "@/lib/tracking";
 import { api, btnSuccess, EmptyState, ICON, Icon, PageLoader, Spinner, StatusBadge } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import { LocationChip, useLocationSharing } from "@/components/driver/useLocationSharing";
@@ -29,6 +29,8 @@ interface Stop {
   deliverySequence: number | null;
   latitude: number | null;
   longitude: number | null;
+  attempts: number;
+  failureReason: string | null;
   services: { name: string; price: number }[];
 }
 
@@ -42,7 +44,7 @@ interface Route {
   orders: Stop[];
 }
 
-const DONE = ["DELIVERED", "FAILED"];
+const DONE = DONE_STATUSES;
 
 
 export default function DriverDashboard() {
@@ -194,6 +196,11 @@ export default function DriverDashboard() {
                 </div>
               )}
               {next.notes && <p className="text-sm bg-amber-50 text-amber-900 rounded-lg px-3 py-2 mt-3">📝 {next.notes}</p>}
+              {next.attempts > 0 && (
+                <p className="text-sm bg-red-50 text-red-700 rounded-lg px-3 py-2 mt-3">
+                  Second try. Earlier: {next.failureReason || "couldn't deliver"}
+                </p>
+              )}
               <div className="grid grid-cols-2 gap-2 mt-4">
                 <a
                   href={googleMapsLink({ lat: next.latitude, lng: next.longitude, address: next.deliveryAddress, postcode: next.postcode })}
@@ -214,10 +221,10 @@ export default function DriverDashboard() {
                   Waze
                 </a>
               </div>
-              <div className="grid grid-cols-3 gap-2 mt-2">
+              <div className="grid grid-cols-2 gap-2 mt-2">
                 {next.customerPhone ? (
                   <>
-                    <a href={`tel:${next.customerPhone}`} className="flex flex-col items-center gap-1 py-3 rounded-lg border border-slate-200 text-ink font-semibold text-sm active:bg-paper">
+                    <a href={`tel:${next.customerPhone}`} className="flex items-center justify-center gap-2 py-3 rounded-lg border border-slate-200 text-ink font-semibold text-sm active:bg-paper">
                       <Icon d={ICON.phone} className="w-5 h-5" />
                       Call
                     </a>
@@ -225,16 +232,28 @@ export default function DriverDashboard() {
                       href={whatsappLink(next.customerPhone, `Hi ${next.customerName.split(" ")[0]}, it's your delivery driver. I'm on my way with your order. You can follow the van here: ${trackingUrl(next.trackingNumber, next.postcode)}`)}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex flex-col items-center gap-1 py-3 rounded-lg border border-slate-200 text-ink font-semibold text-sm active:bg-paper"
+                      className="flex items-center justify-center gap-2 py-3 rounded-lg border border-slate-200 text-ink font-semibold text-sm active:bg-paper"
                     >
                       <WhatsAppIcon />
                       WhatsApp
                     </a>
                   </>
                 ) : (
-                  <span className="col-span-2 flex items-center justify-center py-3 rounded-lg border border-dashed border-slate-200 text-slate-400 text-sm">No phone number</span>
+                  <span className="col-span-2 flex items-center justify-center py-3 rounded-lg border border-dashed border-slate-200 text-slate-400 text-sm">No phone number on this order</span>
                 )}
-                <Link href={`/driver/route/${next.id}`} className="flex flex-col items-center gap-1 py-3 rounded-lg bg-ink text-white font-semibold text-sm active:scale-[0.98] transition">
+              </div>
+              <div className="grid grid-cols-2 gap-2 mt-2">
+                <Link
+                  href={`/driver/route/${next.id}?do=fail`}
+                  className="flex items-center justify-center gap-2 py-3.5 rounded-lg border-2 border-red-200 bg-white text-red-600 font-bold text-sm active:scale-[0.98] transition"
+                >
+                  <Icon d={ICON.close} className="w-5 h-5" strokeWidth={2} />
+                  Can&apos;t deliver
+                </Link>
+                <Link
+                  href={`/driver/route/${next.id}?do=deliver`}
+                  className="flex items-center justify-center gap-2 py-3.5 rounded-lg bg-ink text-white font-bold text-sm active:scale-[0.98] transition"
+                >
                   <Icon d={ICON.check} className="w-5 h-5" strokeWidth={2} />
                   Deliver
                 </Link>
@@ -281,7 +300,7 @@ export default function DriverDashboard() {
                           className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white flex-shrink-0"
                           style={{ background: finished ? statusStyle(o.status).hex : o.id === next?.id ? "#f5b400" : "#0e1b2a", color: o.id === next?.id && !finished ? "#0e1b2a" : "#fff" }}
                         >
-                          {o.status === "DELIVERED" ? "✓" : o.status === "FAILED" ? "✕" : (o.deliverySequence ?? i + 1)}
+                          {o.status === "DELIVERED" ? "✓" : o.status === "FAILED" ? "✕" : o.status === "CANCELLED" ? "–" : (o.deliverySequence ?? i + 1)}
                         </span>
                         <div className="flex-1 min-w-0">
                           <p className="font-semibold text-sm text-slate-900 truncate">{o.customerName}</p>
@@ -289,6 +308,12 @@ export default function DriverDashboard() {
                             {o.deliveryAddress}, {o.postcode}
                           </p>
                           {o.services.length > 0 && <p className="text-[11px] text-violet-700 font-semibold mt-0.5">🔧 {o.services.map((s) => s.name).join(", ")}</p>}
+                          {o.attempts > 0 && !finished && (
+                            <p className="text-[11px] text-red-600 font-semibold mt-0.5">Try again · {o.failureReason || "missed earlier"}</p>
+                          )}
+                          {finished && o.status !== "DELIVERED" && o.failureReason && (
+                            <p className="text-[11px] text-slate-500 mt-0.5">{STATUS_LABELS[o.status]} · {o.failureReason}</p>
+                          )}
                         </div>
                         <Icon d={ICON.arrowRight} className="w-4 h-4 text-slate-300" />
                       </Link>

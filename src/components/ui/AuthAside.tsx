@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { LogoMark } from "@/components/ui/Sidebar";
 
-const APP = process.env.NEXT_PUBLIC_APP_NAME || "FleetDash";
+const APP = process.env.NEXT_PUBLIC_APP_NAME || "JO Courier";
 
 /** Left half of the login / signup screens: the route motif on road-sign navy. */
 export default function AuthAside({ title, children, footer }: { title: string; children?: React.ReactNode; footer?: React.ReactNode }) {

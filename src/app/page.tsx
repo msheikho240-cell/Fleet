@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { PAID_PLANS, PLANS, TRIAL_DAYS } from "@/lib/plans";
 import { LogoMark } from "@/components/ui/Sidebar";
 
-const APP = process.env.NEXT_PUBLIC_APP_NAME || "FleetDash";
+const APP = process.env.NEXT_PUBLIC_APP_NAME || "JO Courier";
 
 /* The road the van follows in the hero illustration (also used by animateMotion). */
 const ROAD = "M70 360 C 150 360, 170 270, 250 262 S 360 300, 410 228 S 470 120, 560 118";

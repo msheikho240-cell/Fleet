@@ -15,7 +15,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     include: {
       services: { select: { name: true, price: true } },
       route: { select: { date: true } },
-      events: { select: { status: true, note: true, createdAt: true }, orderBy: { createdAt: "asc" } },
+      events: { where: { kind: "STATUS" }, select: { status: true, note: true, createdAt: true }, orderBy: { createdAt: "asc" } },
     },
   });
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });

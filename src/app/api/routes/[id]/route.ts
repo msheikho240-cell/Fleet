@@ -1,3 +1,4 @@
+import { isDone } from "@/lib/tracking";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
@@ -42,7 +43,7 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   });
   if (!route) return NextResponse.json({ error: "Route not found" }, { status: 404 });
 
-  const open = route.orders.filter((o) => !["DELIVERED", "FAILED"].includes(o.status)).map((o) => o.id);
+  const open = route.orders.filter((o) => !isDone(o.status)).map((o) => o.id);
 
   await prisma.$transaction([
     prisma.order.updateMany({

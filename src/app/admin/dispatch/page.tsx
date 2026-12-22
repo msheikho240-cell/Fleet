@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { formatMoney, parsePrefixes, STATUS_LABELS, statusStyle } from "@/lib/tracking";
+import { formatDay, formatMoney, parsePrefixes, STATUS_LABELS, statusStyle } from "@/lib/tracking";
 import { downloadCsv } from "@/lib/csv";
 import { api, btnPrimary, btnSecondary, EmptyState, ICON, Icon, PageHeader, Spinner, StatusBadge } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
@@ -11,7 +11,7 @@ import RoutePlanner from "@/components/dispatch/RoutePlanner";
 import OrderDrawer from "@/components/dispatch/OrderDrawer";
 import type { Driver, EditableOrder, Order, Vehicle } from "@/components/dispatch/types";
 
-const FILTERS = ["", "PENDING", "ASSIGNED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"];
+const FILTERS = ["", "PENDING", "ASSIGNED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED", "CANCELLED"];
 const PLANNABLE = ["PENDING", "FAILED"];
 
 export default function DispatchPage() {
@@ -287,6 +287,19 @@ export default function DispatchPage() {
                       </td>
                       <td className="p-4">
                         <StatusBadge status={order.status} />
+                        {order.status === "PENDING" && order.scheduledFor && (
+                          <p className="text-[11px] font-semibold text-blue-700 mt-1 whitespace-nowrap">
+                            {order.attempts > 0 ? "Rebooked" : "Booked"} for {formatDay(order.scheduledFor)}
+                          </p>
+                        )}
+                        {["FAILED", "CANCELLED"].includes(order.status) && order.failureReason && (
+                          <p className="text-[11px] text-slate-500 mt-1 max-w-[150px] truncate" title={order.failureReason}>
+                            {order.failureReason}
+                          </p>
+                        )}
+                        {order.attempts > 0 && !["FAILED", "CANCELLED"].includes(order.status) && order.status !== "PENDING" && (
+                          <p className="text-[11px] font-semibold text-red-600 mt-1 whitespace-nowrap">Attempt {order.attempts + 1}</p>
+                        )}
                       </td>
                       <td className="p-4 text-sm whitespace-nowrap">
                         {order.driver ? (

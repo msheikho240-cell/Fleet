@@ -473,7 +473,7 @@ function ApiTab({ data }: { data: CompanyData }) {
           </div>
           <div>
             <p className="font-semibold text-slate-800 mb-1">Statuses</p>
-            <p className="text-xs text-slate-600">PENDING → ASSIGNED → IN_TRANSIT → OUT_FOR_DELIVERY → DELIVERED (or FAILED)</p>
+            <p className="text-xs text-slate-600">PENDING → ASSIGNED → IN_TRANSIT → OUT_FOR_DELIVERY → DELIVERED (or FAILED / CANCELLED). A missed delivery that is rebooked goes back to PENDING.</p>
             <p className="font-semibold text-slate-800 mb-1 mt-3">Cancel</p>
             <p className="text-xs text-slate-600">
               <code>DELETE /api/v1/orders/:trackingNumber</code> while still PENDING.

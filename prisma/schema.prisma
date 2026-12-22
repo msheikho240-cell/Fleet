@@ -85,6 +85,7 @@ enum OrderStatus {
   OUT_FOR_DELIVERY
   DELIVERED
   FAILED
+  CANCELLED
 }
 
 model User {
@@ -185,6 +186,15 @@ model Order {
   deliveredAt      DateTime?
   failureReason    String?
 
+  // Missed deliveries
+  /// Earliest day to deliver (set when a driver rebooks a missed delivery)
+  scheduledFor DateTime?
+  /// Number of failed delivery attempts
+  attempts     Int       @default(0)
+  /// Photo taken at the last failed attempt (e.g. the front door)
+  attemptPhoto String?
+  cancelledAt  DateTime?
+
   // Customer feedback
   rating     Int?
   feedback   String?
@@ -202,6 +212,7 @@ model Order {
   @@index([deliverySequence])
   @@index([routeId])
   @@index([deliveredAt])
+  @@index([companyId, scheduledFor])
   @@map("orders")
 }
 
@@ -225,6 +236,10 @@ model OrderEvent {
   order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
   status    OrderStatus
   note      String?
+  /// "STATUS" = status change (customer can see it), "NOTE" = internal comment for the office/driver
+  kind      String      @default("STATUS")
+  /// Name of the person who wrote the note or made the change
+  author    String?
   createdAt DateTime    @default(now())
 
   @@index([orderId, createdAt])

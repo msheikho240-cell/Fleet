@@ -12,7 +12,7 @@ const prisma = new PrismaClient();
 async function main() {
   console.log("Seeding database...");
 
-  const companyName = process.env.DEFAULT_COMPANY_NAME || "DXP Courier";
+  const companyName = process.env.DEFAULT_COMPANY_NAME || "JO Courier";
   const depotPostcode = process.env.DEPOT_POSTCODE || "HP18 9QQ";
 
   // 1. Your own company — free forever on the Business plan
@@ -28,7 +28,12 @@ async function main() {
       status: "ACTIVE",
     },
   });
-  console.log("Company:", company.name);
+  // Renamed from "DXP Courier"
+  if (company.name === "DXP Courier" && companyName !== "DXP Courier") {
+    await prisma.company.update({ where: { id: company.id }, data: { name: companyName } });
+    console.log(`Renamed company: DXP Courier -> ${companyName}`);
+  }
+  console.log("Company:", companyName);
   // Move companies still on the old default colour to the new brand green
   await prisma.company.updateMany({ where: { brandColor: "#4f46e5" }, data: { brandColor: "#0b7a5c" } });
 

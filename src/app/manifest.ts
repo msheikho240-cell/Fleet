@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
-  const name = process.env.NEXT_PUBLIC_APP_NAME || "FleetDash";
+  const name = process.env.NEXT_PUBLIC_APP_NAME || "JO Courier";
   return {
     name,
     short_name: name,

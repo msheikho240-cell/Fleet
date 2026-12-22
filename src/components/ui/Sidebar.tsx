@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
-const APP = process.env.NEXT_PUBLIC_APP_NAME || "FleetDash";
+const APP = process.env.NEXT_PUBLIC_APP_NAME || "JO Courier";
 
 export interface NavItem {
   label: string;

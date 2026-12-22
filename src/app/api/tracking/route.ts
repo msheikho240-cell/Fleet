@@ -1,3 +1,4 @@
+import { isDone } from "@/lib/tracking";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { getCompanyDepot } from "@/lib/company";
@@ -41,7 +42,9 @@ export async function GET(req: NextRequest) {
       createdAt: true,
       updatedAt: true,
       services: { select: { name: true } },
-      events: { select: { status: true, note: true, createdAt: true }, orderBy: { createdAt: "asc" } },
+      scheduledFor: true,
+      attempts: true,
+      events: { where: { kind: "STATUS" }, select: { status: true, note: true, createdAt: true }, orderBy: { createdAt: "asc" } },
       driver: { select: { name: true, lastLat: true, lastLng: true, lastLocationAt: true } },
       route: {
         select: {
@@ -86,7 +89,7 @@ export async function GET(req: NextRequest) {
     scheduledFor = route.date.toISOString();
     const mySeq = order.deliverySequence ?? Number.MAX_SAFE_INTEGER;
     const ahead = route.orders.filter(
-      (o) => o.id !== order.id && (o.deliverySequence ?? 0) < mySeq && !["DELIVERED", "FAILED"].includes(o.status)
+      (o) => o.id !== order.id && (o.deliverySequence ?? 0) < mySeq && !isDone(o.status)
     );
     stopsBefore = ahead.length;
 
@@ -108,7 +111,7 @@ export async function GET(req: NextRequest) {
       let from: LatLng | null = van;
       if (!from) {
         const lastDone = [...route.orders]
-          .filter((o) => ["DELIVERED", "FAILED"].includes(o.status) && o.latitude != null && o.longitude != null)
+          .filter((o) => isDone(o.status) && o.latitude != null && o.longitude != null)
           .sort((a, b) => (b.deliveredAt?.getTime() || 0) - (a.deliveredAt?.getTime() || 0))[0];
         from = lastDone ? { lat: lastDone.latitude!, lng: lastDone.longitude! } : order.companyId ? (await getCompanyDepot(order.companyId)).depot : null;
       }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { formatDuration, kmToMiles } from "@/lib/route-math";
 import { localDateKey } from "@/lib/dates";
-import { formatMoney, STATUS_LABELS, statusStyle } from "@/lib/tracking";
+import { DONE_STATUSES, formatMoney, STATUS_LABELS, statusStyle } from "@/lib/tracking";
 import { api, btnDanger, btnSecondary, EmptyState, ICON, Icon, PageHeader, PageLoader } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import type { MapLine, MapMarker } from "@/components/map/LiveMap";
@@ -61,7 +61,7 @@ function RouteMap({ route, depot }: { route: RouteRow; depot: { lat: number; lng
         lat: o.latitude,
         lng: o.longitude,
         label: String(o.deliverySequence ?? i + 1),
-        color: ["DELIVERED", "FAILED", "OUT_FOR_DELIVERY"].includes(o.status) ? statusStyle(o.status).hex : "#0e1b2a",
+        color: [...DONE_STATUSES, "OUT_FOR_DELIVERY"].includes(o.status) ? statusStyle(o.status).hex : "#0e1b2a",
         title: `${o.deliverySequence ?? i + 1}. ${o.customerName}`,
         subtitle: `${o.postcode} · ${STATUS_LABELS[o.status]}`,
       });

@@ -3,7 +3,7 @@ import "@fontsource-variable/archivo/wdth.css";
 import "./globals.css";
 import { Toaster } from "@/components/ui/Toast";
 
-const appName = process.env.NEXT_PUBLIC_APP_NAME || "FleetDash";
+const appName = process.env.NEXT_PUBLIC_APP_NAME || "JO Courier";
 
 export const metadata: Metadata = {
   title: { default: appName, template: `%s · ${appName}` },

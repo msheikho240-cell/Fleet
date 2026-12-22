@@ -139,7 +139,7 @@ export async function ensureOrderCoordinates(orderIds: string[]): Promise<void> 
 export async function backfillCompanyCoordinates(companyId: string): Promise<void> {
   try {
     const missing = await prisma.order.findMany({
-      where: { companyId, latitude: null, status: { notIn: ["DELIVERED", "FAILED"] } },
+      where: { companyId, latitude: null, status: { notIn: ["DELIVERED", "FAILED", "CANCELLED"] } },
       select: { id: true },
       orderBy: { createdAt: "desc" },
       take: 100,

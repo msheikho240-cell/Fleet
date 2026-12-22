@@ -27,6 +27,8 @@ export interface Order {
   services: OrderService[];
   deliveredAt: string | null;
   failureReason: string | null;
+  scheduledFor: string | null;
+  attempts: number;
   rating: number | null;
   createdAt: string;
 }

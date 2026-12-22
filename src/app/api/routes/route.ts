@@ -143,7 +143,8 @@ export async function POST(req: NextRequest) {
             driverId: driver.id,
             status: "ASSIGNED",
             deliverySequence: item.deliverySequence,
-            failureReason: null,
+            // keep failureReason: on a second attempt the driver sees what went wrong last time
+            scheduledFor: null,
             outForDeliveryAt: null,
           },
         });

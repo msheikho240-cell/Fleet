@@ -9,7 +9,7 @@ import { ICON, Icon, Spinner, Stars } from "@/components/ui/kit";
 import type { MapLine, MapMarker } from "@/components/map/LiveMap";
 
 const LiveMap = dynamic(() => import("@/components/map/LiveMap"), { ssr: false });
-const APP = process.env.NEXT_PUBLIC_APP_NAME || "FleetDash";
+const APP = process.env.NEXT_PUBLIC_APP_NAME || "JO Courier";
 
 interface TrackResult {
   order: {
@@ -27,6 +27,8 @@ interface TrackResult {
     recipientName: string | null;
     deliveredAt: string | null;
     failureReason: string | null;
+    scheduledFor: string | null;
+    attempts: number;
     rating: number | null;
     feedback: string | null;
     createdAt: string;
@@ -64,7 +66,15 @@ function headline(r: TrackResult): { title: string; sub: string } {
           : "Your order has arrived",
       };
     case "FAILED":
-      return { title: "We couldn't deliver today", sub: order.failureReason || "We'll be in touch to rearrange." };
+      return {
+        title: "We couldn't deliver",
+        sub: `${order.failureReason ? `${order.failureReason}. ` : ""}Your order is back at our depot and we'll be in touch to arrange a new time.`,
+      };
+    case "CANCELLED":
+      return {
+        title: "Order cancelled",
+        sub: `This delivery has been cancelled. Questions? Contact ${order.company?.name || "us"}.`,
+      };
     case "OUT_FOR_DELIVERY":
       return {
         title: live.stopsBefore === 0 ? `You're next, ${first}!` : "Out for delivery",
@@ -83,6 +93,12 @@ function headline(r: TrackResult): { title: string; sub: string } {
           : "We'll update this page when the van sets off",
       };
     default:
+      if (order.scheduledFor) {
+        return {
+          title: order.attempts > 0 ? "Delivery rebooked" : "Delivery booked",
+          sub: `For ${new Date(order.scheduledFor).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. We'll update this page when the van sets off.`,
+        };
+      }
       return { title: "Order received", sub: "We're preparing your delivery and will schedule it soon." };
   }
 }
@@ -230,7 +246,7 @@ function TrackInner() {
 
   const currentStep = result ? STEPS.findIndex((s) => s.key === result.order.status) : -1;
   const h = result ? headline(result) : null;
-  const showMap = result && markers.length > 0 && result.order.status !== "DELIVERED";
+  const showMap = result && markers.length > 0 && !["DELIVERED", "CANCELLED"].includes(result.order.status);
 
   return (
     <div className="min-h-screen bg-paper">
@@ -332,7 +348,7 @@ function TrackInner() {
             </div>
 
             {/* Progress steps */}
-            {result.order.status !== "FAILED" && (
+            {!["FAILED", "CANCELLED"].includes(result.order.status) && (
               <div className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-card">
                 <div className="flex items-start">
                   {STEPS.map((step, i) => {

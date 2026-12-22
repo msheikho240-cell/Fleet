@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { STATUS_LABELS, statusStyle } from "@/lib/tracking";
+import { isDone, STATUS_LABELS, statusStyle } from "@/lib/tracking";
 import { isLive, localDateKey, timeAgo } from "@/lib/dates";
 import { api, EmptyState, ICON, Icon, PageHeader, PageLoader } from "@/components/ui/kit";
 import type { MapLine, MapMarker } from "@/components/map/LiveMap";
@@ -90,7 +90,7 @@ export default function LiveMapPage() {
       r.orders.forEach((o, i) => {
         if (o.latitude == null || o.longitude == null) return;
         pts.push([o.latitude, o.longitude]);
-        const done = o.status === "DELIVERED" || o.status === "FAILED";
+        const done = isDone(o.status);
         markers.push({
           id: o.id,
           lat: o.latitude,
@@ -121,8 +121,8 @@ export default function LiveMapPage() {
     .map((d) => {
       const routes = data.routes.filter((r) => r.driverId === d.id);
       const stops = routes.flatMap((r) => r.orders);
-      const done = stops.filter((o) => o.status === "DELIVERED" || o.status === "FAILED").length;
-      const next = stops.find((o) => o.status === "OUT_FOR_DELIVERY") || stops.find((o) => !["DELIVERED", "FAILED"].includes(o.status));
+      const done = stops.filter((o) => isDone(o.status)).length;
+      const next = stops.find((o) => o.status === "OUT_FOR_DELIVERY") || stops.find((o) => !isDone(o.status));
       return { d, routes, stops, done, next, live: isLive(d.lastLocationAt) };
     })
     .filter((x) => x.routes.length > 0 || x.live)

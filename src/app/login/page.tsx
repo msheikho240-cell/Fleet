@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import AuthAside from "@/components/ui/AuthAside";
 import { LogoMark } from "@/components/ui/Sidebar";
 
-const APP = process.env.NEXT_PUBLIC_APP_NAME || "FleetDash";
+const APP = process.env.NEXT_PUBLIC_APP_NAME || "JO Courier";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -36,8 +36,11 @@ export default function LoginPage() {
       // The session cookie is set by the server (httpOnly). Go back to the page they wanted, if any.
       const role = data.user?.role;
       const next = new URLSearchParams(window.location.search).get("next");
-      const home = role === "ADMIN" ? "/admin/overview" : "/driver/dashboard";
-      const allowed = next && next.startsWith("/") && !next.startsWith("//") && (role === "ADMIN" || !next.startsWith("/admin"));
+      const isAdmin = role === "ADMIN" || role === "SUPER_ADMIN";
+      const home = isAdmin ? "/admin/overview" : "/driver/dashboard";
+      const allowed =
+        next && next.startsWith("/") && !next.startsWith("//") &&
+        (isAdmin || (!next.startsWith("/admin") && !next.startsWith("/platform")));
       router.replace(allowed ? next : home);
       router.refresh();
     } catch {

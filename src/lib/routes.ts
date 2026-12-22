@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/db";
 import { logEvent } from "@/lib/events";
+import { DONE_STATUSES, isDone } from "@/lib/tracking";
+import type { OrderStatus } from "@prisma/client";
 
 export { dayRange, parseLocalDate, isLive, LIVE_LOCATION_MS } from "@/lib/dates";
 
@@ -17,7 +19,7 @@ export async function advanceRoute(routeId: string): Promise<void> {
     },
   });
   if (!route) return;
-  const open = route.orders.filter((o) => !["DELIVERED", "FAILED"].includes(o.status));
+  const open = route.orders.filter((o) => !isDone(o.status));
   if (open.length === 0) {
     await completeRouteIfDone(routeId);
     return;
@@ -33,10 +35,10 @@ export async function advanceRoute(routeId: string): Promise<void> {
   }
 }
 
-/** Mark a route completed once every stop is delivered or failed. */
+/** Mark a route completed once every stop is delivered, failed or cancelled. */
 export async function completeRouteIfDone(routeId: string): Promise<void> {
   const open = await prisma.order.count({
-    where: { routeId, status: { notIn: ["DELIVERED", "FAILED"] } },
+    where: { routeId, status: { notIn: DONE_STATUSES as OrderStatus[] } },
   });
   if (open === 0) {
     await prisma.route.updateMany({
@@ -62,5 +64,7 @@ export const ROUTE_ORDER_SELECT = {
   latitude: true,
   longitude: true,
   deliveredAt: true,
+  attempts: true,
+  failureReason: true,
   services: { select: { name: true, price: true } },
 } satisfies Prisma.OrderSelect;
