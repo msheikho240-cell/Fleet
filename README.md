@@ -31,8 +31,9 @@ npm run dev                     # http://localhost:3000
 `npm run db:seed` is safe to run again after every update: it never deletes anything and moves data
 created before multi-company support into your own company.
 
-Logins after seeding: `admin@dxpcourier.co.uk / admin123` (platform owner + DXP admin) and
-`driver1@dxpcourier.co.uk / driver123`. **Change these before going live.**
+Logins after seeding: `admin@jocourier.co.uk / admin123` (platform owner + JO Courier admin) and
+`driver1@jocourier.co.uk / driver123`. **Change these before going live** (Settings → My account).
+Older installs: `npm run db:rename-logins` moves `@dxpcourier.co.uk` logins to `@jocourier.co.uk`.
 
 ## Updating an existing install
 

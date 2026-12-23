@@ -48,7 +48,7 @@ async function main() {
   if (movedTotal) console.log(`Moved ${movedTotal} existing records into ${company.name}`);
 
   // 3. Platform owner (you): admin of your company + the Platform panel
-  const ownerEmail = (process.env.OWNER_EMAIL || "admin@dxpcourier.co.uk").toLowerCase();
+  const ownerEmail = (process.env.OWNER_EMAIL || "admin@jocourier.co.uk").toLowerCase();
   const existingOwner = await prisma.user.findUnique({ where: { email: ownerEmail } });
   if (existingOwner) {
     if (existingOwner.role !== "SUPER_ADMIN") {
@@ -69,18 +69,19 @@ async function main() {
   }
 
   // 4. Demo driver + van
-  const driver = await prisma.user.upsert({
-    where: { email: "driver1@dxpcourier.co.uk" },
-    update: {},
-    create: {
-      email: "driver1@dxpcourier.co.uk",
-      password: await bcrypt.hash("driver123", 12),
-      name: "Demo Driver",
-      role: "DRIVER",
-      phone: "07700900001",
-      companyId: company.id,
-    },
-  });
+  // Older installs used driver1@dxpcourier.co.uk for the same demo driver
+  const driver =
+    (await prisma.user.findFirst({ where: { email: { in: ["driver1@jocourier.co.uk", "driver1@dxpcourier.co.uk"] } } })) ||
+    (await prisma.user.create({
+      data: {
+        email: "driver1@jocourier.co.uk",
+        password: await bcrypt.hash("driver123", 12),
+        name: "Demo Driver",
+        role: "DRIVER",
+        phone: "07700900001",
+        companyId: company.id,
+      },
+    }));
   console.log("Driver user:", driver.email);
 
   const van = await prisma.vehicle.findFirst({ where: { companyId: company.id, registration: "AB12 CDE" } });
@@ -121,7 +122,7 @@ async function main() {
 
   console.log("\n--- Login Credentials ---");
   console.log(`Owner/Admin: ${ownerEmail} / ${existingOwner ? "(your existing password)" : process.env.OWNER_PASSWORD || "admin123"}`);
-  console.log("Driver:      driver1@dxpcourier.co.uk / driver123");
+  console.log(`Driver:      ${driver.email} / driver123`);
   console.log("-------------------------\n");
 }
 

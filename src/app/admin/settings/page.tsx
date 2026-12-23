@@ -488,6 +488,67 @@ function ApiTab({ data }: { data: CompanyData }) {
 }
 
 function AccountTab() {
+  return (
+    <div className="grid lg:grid-cols-2 gap-5 items-start">
+      <EmailForm />
+      <PasswordForm />
+    </div>
+  );
+}
+
+function EmailForm() {
+  const [me, setMe] = useState("");
+  const [email, setEmail] = useState("");
+  const [current, setCurrent] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api<{ user: { email: string } }>("/api/auth/me")
+      .then((d) => {
+        setMe(d.user.email);
+        setEmail(d.user.email);
+      })
+      .catch(() => {});
+  }, []);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      const r = await api<{ email: string }>("/api/auth/me", { method: "PATCH", json: { currentPassword: current, newEmail: email.trim() } });
+      toast(`You now sign in with ${r.email}`);
+      setMe(r.email);
+      setCurrent("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change the email");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="bg-white rounded-xl border border-slate-200 shadow-card p-5 sm:p-6 space-y-4">
+      <div>
+        <h2 className="font-bold text-slate-900">Login email</h2>
+        <p className="text-sm text-slate-500">You sign in with {me || "…"}</p>
+      </div>
+      <Field label="New login email">
+        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} autoComplete="email" required />
+      </Field>
+      <Field label="Your password" hint="To confirm it's you">
+        <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} className={inputCls} autoComplete="current-password" required />
+      </Field>
+      {error && <div className="bg-red-50 border border-red-100 text-red-700 p-3 rounded-lg text-sm">{error}</div>}
+      <button type="submit" disabled={busy || !email.trim() || email.trim().toLowerCase() === me.toLowerCase()} className={btnPrimary}>
+        {busy ? "Saving…" : "Change email"}
+      </button>
+    </form>
+  );
+}
+
+function PasswordForm() {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
@@ -514,7 +575,7 @@ function AccountTab() {
   };
 
   return (
-    <form onSubmit={save} className="bg-white rounded-xl border border-slate-200 shadow-card p-5 sm:p-6 max-w-lg space-y-4">
+    <form onSubmit={save} className="bg-white rounded-xl border border-slate-200 shadow-card p-5 sm:p-6 space-y-4">
       <div>
         <h2 className="font-bold text-slate-900">Change your password</h2>
         <p className="text-sm text-slate-500">If you were given a temporary password, change it here.</p>

@@ -24,6 +24,7 @@ export default function DriversPage() {
 
   useEffect(() => setHost(window.location.host), []);
 
+  const [editFor, setEditFor] = useState<Driver | null>(null);
   const load = useCallback(() => {
     api<{ drivers: Driver[] }>("/api/drivers")
       .then((d) => setDrivers(d.drivers))
@@ -117,6 +118,9 @@ export default function DriversPage() {
                         </span>
                       </td>
                       <td className="p-4 text-right whitespace-nowrap">
+                        <button onClick={() => setEditFor(d)} className="text-xs font-semibold text-slate-500 hover:text-slate-900 mr-4">
+                          Edit
+                        </button>
                         <button onClick={() => setResetFor(d)} className="text-xs font-semibold text-slate-500 hover:text-slate-900 mr-4">
                           Reset password
                         </button>
@@ -134,6 +138,16 @@ export default function DriversPage() {
       )}
 
       {adding && <AddDriverModal onClose={() => setAdding(false)} onSaved={load} />}
+      {editFor && (
+        <EditDriverModal
+          driver={editFor}
+          onClose={() => setEditFor(null)}
+          onSaved={() => {
+            setEditFor(null);
+            load();
+          }}
+        />
+      )}
       {resetFor && <ResetPasswordModal driver={resetFor} onClose={() => setResetFor(null)} />}
     </div>
   );
@@ -233,6 +247,52 @@ function ResetPasswordModal({ driver, onClose }: { driver: Driver; onClose: () =
           </button>
           <button type="submit" disabled={loading} className={btnPrimary}>
             {loading ? "Saving…" : "Set password"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function EditDriverModal({ driver, onClose, onSaved }: { driver: Driver; onClose: () => void; onSaved: () => void }) {
+  const [form, setForm] = useState({ name: driver.name, email: driver.email, phone: driver.phone || "" });
+  const [loading, setLoading] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      await api(`/api/drivers/${driver.id}`, {
+        method: "PATCH",
+        json: { name: form.name.trim(), email: form.email.trim(), phone: form.phone.trim() || null },
+      });
+      toast(form.email.trim().toLowerCase() !== driver.email.toLowerCase() ? `Saved. ${form.name} now signs in with ${form.email.trim()}` : "Driver saved");
+      onSaved();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed", "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Modal title={`Edit ${driver.name}`} icon={ICON.users} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Name">
+          <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} required />
+        </Field>
+        <Field label="Login email" hint="The driver signs in with this. Their password stays the same.">
+          <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputCls} required />
+        </Field>
+        <Field label="Phone">
+          <input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputCls} />
+        </Field>
+        <div className="flex justify-end gap-3">
+          <button type="button" onClick={onClose} className={btnSecondary}>
+            Cancel
+          </button>
+          <button type="submit" disabled={loading} className={btnPrimary}>
+            {loading ? "Saving…" : "Save"}
           </button>
         </div>
       </form>
