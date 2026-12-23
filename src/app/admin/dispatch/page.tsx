@@ -214,8 +214,8 @@ export default function DispatchPage() {
                     className="rounded-md border-slate-300 text-brand-600 focus:ring-brand-500"
                   />
                 </th>
-                {["Tracking", "Customer", "Address", "Value", "Services", "Status", "Driver", ""].map((h) => (
-                  <th key={h} className="p-4 text-left font-semibold text-slate-500 text-xs">
+                {["Tracking", "Order no.", "Customer", "Item & services", "Address", "Value", "Status", "Driver", ""].map((h) => (
+                  <th key={h} className="px-2.5 py-3.5 text-left font-semibold text-slate-500 text-xs">
                     {h}
                   </th>
                 ))}
@@ -224,13 +224,13 @@ export default function DispatchPage() {
             <tbody>
               {loading && orders.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="p-16 text-center">
+                  <td colSpan={10} className="p-16 text-center">
                     <Spinner className="w-8 h-8 text-brand-500 mx-auto" />
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="p-0">
+                  <td colSpan={10} className="p-0">
                     <div className="py-4">
                       <EmptyState
                         icon={ICON.search}
@@ -252,7 +252,7 @@ export default function DispatchPage() {
                         selected.includes(order.id) ? "bg-brand-50/50" : "hover:bg-slate-50/70"
                       } ${loading ? "opacity-60" : ""}`}
                     >
-                      <td className="p-4" onClick={(e) => e.stopPropagation()}>
+                      <td className="px-2.5 py-3.5" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={selected.includes(order.id)}
@@ -262,20 +262,41 @@ export default function DispatchPage() {
                           className="rounded-md border-slate-300 text-brand-600 focus:ring-brand-500 disabled:opacity-30"
                         />
                       </td>
-                      <td className="p-4 whitespace-nowrap">
+                      <td className="px-2.5 py-3.5 whitespace-nowrap">
                         <span className="font-mono text-xs bg-slate-100 text-slate-600 px-2 py-1 rounded-lg">{order.trackingNumber}</span>
-                        {order.source === "api" && <span className="ml-1.5 text-[10px] font-bold text-brand-600">API</span>}
+                        {order.source === "api" && <p className="text-[10px] font-bold text-brand-600 mt-1">via API</p>}
                       </td>
-                      <td className="p-4">
-                        <p className="font-medium text-slate-900">{order.customerName}</p>
-                        {order.description && <p className="text-xs text-slate-400 truncate max-w-[180px]">{order.description}</p>}
+                      <td className="px-2.5 py-3.5 whitespace-nowrap text-sm text-slate-700">
+                        {order.externalRef || <span className="text-slate-300">—</span>}
                       </td>
-                      <td className="p-4">
-                        <div className="text-xs text-slate-500 max-w-[220px] truncate">{order.deliveryAddress}</div>
+                      <td className="px-2.5 py-3.5">
+                        <p className="font-medium text-slate-900 whitespace-nowrap">{order.customerName}</p>
+                        {order.customerPhone && <p className="text-xs text-slate-500 whitespace-nowrap">{order.customerPhone}</p>}
+                      </td>
+                      <td className="px-2.5 py-3.5">
+                        {order.description ? (
+                          <p className="text-sm text-slate-700 min-w-[130px] max-w-[200px] line-clamp-2" title={order.description}>
+                            {order.description}
+                          </p>
+                        ) : (
+                          !order.services.length && <span className="text-slate-300">—</span>
+                        )}
+                        {order.services.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1 max-w-[200px]">
+                            {order.services.map((sv, i) => (
+                              <span key={i} className="px-1.5 py-0.5 bg-violet-50 text-violet-700 border border-violet-100 rounded text-[10px] font-semibold whitespace-nowrap">
+                                {sv.name}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-3.5">
+                        <div className="text-xs text-slate-500 max-w-[125px] 2xl:max-w-[200px] truncate" title={order.deliveryAddress}>{order.deliveryAddress}</div>
                         <span className="font-mono text-[11px] text-slate-500">{order.postcode}</span>
                         {order.latitude == null && <span className="ml-1 text-[10px] text-amber-600" title="Postcode not found on the map">⚠</span>}
                       </td>
-                      <td className="p-4 font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="px-2.5 py-3.5 font-semibold text-slate-900 whitespace-nowrap">
                         {value ? formatMoney(value) : <span className="text-slate-300">—</span>}
                         {order.amountToCollect ? (
                           order.paymentCollectedAt ? (
@@ -285,23 +306,10 @@ export default function DispatchPage() {
                           )
                         ) : null}
                       </td>
-                      <td className="p-4">
-                        {order.services.length > 0 ? (
-                          <div className="flex flex-wrap gap-1 max-w-[180px]">
-                            {order.services.map((s, i) => (
-                              <span key={i} className="px-2 py-0.5 bg-violet-50 text-violet-700 border border-violet-100 rounded-lg text-[10px] font-semibold">
-                                {s.name}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
-                      </td>
-                      <td className="p-4">
+                      <td className="px-2.5 py-3.5">
                         <StatusBadge status={order.status} />
                         {order.status === "PENDING" && order.scheduledFor && (
-                          <p className="text-[11px] font-semibold text-blue-700 mt-1 whitespace-nowrap">
+                          <p className="text-[11px] font-semibold text-blue-700 mt-1 max-w-[140px]">
                             {order.attempts > 0 ? "Rebooked" : "Booked"} for {formatDay(order.scheduledFor)}
                           </p>
                         )}
@@ -311,7 +319,7 @@ export default function DispatchPage() {
                           </p>
                         )}
                         {order.status === "PENDING" && order.attempts > 0 && (
-                          <div className="mt-1 text-[11px] leading-snug max-w-[190px]">
+                          <div className="mt-1 text-[11px] leading-snug max-w-[150px]">
                             <p className="font-semibold text-red-700">
                               Missed {order.attempts}×{order.failureReason ? ` · ${order.failureReason}` : ""}
                             </p>
@@ -327,7 +335,7 @@ export default function DispatchPage() {
                           <p className="text-[11px] font-semibold text-red-600 mt-1 whitespace-nowrap">Attempt {order.attempts + 1}</p>
                         )}
                       </td>
-                      <td className="p-4 text-sm whitespace-nowrap">
+                      <td className="px-2.5 py-3.5 text-sm whitespace-nowrap">
                         {order.driver ? (
                           <span className="font-medium text-slate-700">
                             {order.driver.name}
@@ -337,7 +345,7 @@ export default function DispatchPage() {
                           <span className="text-slate-300">—</span>
                         )}
                       </td>
-                      <td className="p-2 pr-4 text-right">
+                      <td className="py-2 pl-0 pr-3 text-right">
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
