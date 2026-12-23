@@ -88,6 +88,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const base = {
     attempts: { increment: 1 },
     failureReason: officeReason,
+    lastAttemptAt: new Date(),
+    lastAttemptBy: session.name,
     outForDeliveryAt: null,
     ...(attemptPhoto ? { attemptPhoto } : {}),
   };
@@ -118,8 +120,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       data = { ...base, status: newStatus, scheduledFor, routeId: null, driverId: null, deliverySequence: null };
       break;
     case "RETURN":
-      newStatus = "FAILED";
-      data = { ...base, status: newStatus };
+      // Back to the office's Pending list (with the attempt details) to be planned again
+      newStatus = "PENDING";
+      data = { ...base, status: newStatus, routeId: null, driverId: null, deliverySequence: null };
       break;
     case "CANCEL":
       newStatus = "CANCELLED";

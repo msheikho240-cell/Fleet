@@ -29,6 +29,8 @@ export interface Order {
   failureReason: string | null;
   scheduledFor: string | null;
   attempts: number;
+  lastAttemptAt: string | null;
+  lastAttemptBy: string | null;
   amountToCollect: number | null;
   amountCollected: number | null;
   paymentMethod: string | null;

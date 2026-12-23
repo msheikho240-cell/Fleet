@@ -47,6 +47,8 @@ export default function OrderFormModal({
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  // An open order at the same postcode: the admin decides
+  const [dupWarning, setDupWarning] = useState<{ message: string; trackingNumber: string } | null>(null);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm({ ...form, [k]: e.target.value });
@@ -56,10 +58,11 @@ export default function OrderFormModal({
 
   const servicesTotal = services.reduce((sum, s) => sum + (parseFloat(s.price) || 0), 0);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e: React.FormEvent | null, allowDuplicate = false) => {
+    e?.preventDefault();
     setLoading(true);
     setError("");
+    setDupWarning(null);
 
     const base = {
       customerName: form.customerName.trim(),
@@ -81,14 +84,19 @@ export default function OrderFormModal({
         await api(`/api/orders/${order!.id}`, { method: "PATCH", json: base });
         toast("Order updated");
       } else {
-        const payload = { ...base, prefix: form.prefix };
+        const payload = { ...base, prefix: form.prefix, allowDuplicate };
         const res = await api<{ order: { trackingNumber: string }; located: boolean }>("/api/orders", { method: "POST", json: payload });
         toast(`Order ${res.order.trackingNumber} created${res.located ? "" : " — postcode not found on the map"}`, res.located ? "success" : "info");
       }
       onSaved();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save");
+      const dup = (err as { data?: { duplicate?: { canOverride: boolean; order: { trackingNumber: string } } } }).data?.duplicate;
+      if (dup?.canOverride) {
+        setDupWarning({ message: err instanceof Error ? err.message : "Possible duplicate", trackingNumber: dup.order.trackingNumber });
+      } else {
+        setError(err instanceof Error ? err.message : "Could not save");
+      }
     } finally {
       setLoading(false);
     }
@@ -241,6 +249,17 @@ export default function OrderFormModal({
         )}
 
         {error && <div className="mt-4 bg-red-50 border border-red-100 text-red-700 p-3 rounded-lg text-sm">{error}</div>}
+        {dupWarning && (
+          <div role="alert" className="mt-4 bg-signal-100 border border-signal-300 p-3 rounded-lg text-sm">
+            <p className="font-semibold text-ink">Possible duplicate</p>
+            <p className="text-slate-700 mt-0.5">{dupWarning.message}. Check it isn&apos;t the same order before creating another.</p>
+            <div className="flex gap-2 mt-3">
+              <button type="button" onClick={() => handleSubmit(null, true)} className={btnSecondary} disabled={loading}>
+                It&apos;s a different order, create it
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="flex gap-3 justify-end mt-6">
           <button type="button" onClick={onClose} className={btnSecondary}>

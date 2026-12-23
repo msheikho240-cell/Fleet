@@ -6,6 +6,8 @@ import { ORDER_STATUSES } from "@/lib/tracking";
 import { backfillCompanyCoordinates, geocodePostcode, normalisePostcode } from "@/lib/geo";
 import { logEvent } from "@/lib/events";
 import { checkOrderAllowance, companyPrefixes, uniqueTrackingNumber } from "@/lib/company";
+import { dayRange } from "@/lib/dates";
+import { duplicateMessage, findDuplicate } from "@/lib/duplicates";
 import { z } from "zod";
 
 // GET /api/orders — list orders (admin & driver)
@@ -20,12 +22,20 @@ export async function GET(req: NextRequest) {
   const q = searchParams.get("q")?.trim() || "";
   const page = Math.max(1, parseInt(searchParams.get("page") || "1") || 1);
   const limit = Math.min(500, Math.max(1, parseInt(searchParams.get("limit") || "100") || 100));
+  // Delivered list: newest delivery first, optional delivery-date range (YYYY-MM-DD)
+  const sort = searchParams.get("sort");
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
 
   const where: Prisma.OrderWhereInput = { companyId };
 
   // Older orders may not have map coordinates yet
   await backfillCompanyCoordinates(companyId);
-  if (status && (ORDER_STATUSES as readonly string[]).includes(status)) {
+  if (status === "MISSED") {
+    // Waiting in Pending after a failed delivery attempt
+    where.status = "PENDING";
+    where.attempts = { gt: 0 };
+  } else if (status && (ORDER_STATUSES as readonly string[]).includes(status)) {
     where.status = status as Prisma.OrderWhereInput["status"];
   }
 
@@ -36,6 +46,13 @@ export async function GET(req: NextRequest) {
     where.driverId = driverId;
   }
 
+  if (from || to) {
+    const range: Prisma.DateTimeNullableFilter = {};
+    if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) range.gte = dayRange(from).start;
+    if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) range.lte = dayRange(to).end;
+    where.deliveredAt = range;
+  }
+
   if (q) {
     where.OR = [
       { trackingNumber: { contains: q, mode: "insensitive" } },
@@ -44,11 +61,13 @@ export async function GET(req: NextRequest) {
       { postcode: { contains: q, mode: "insensitive" } },
       { deliveryAddress: { contains: q, mode: "insensitive" } },
       { customerPhone: { contains: q } },
+      { externalRef: { contains: q, mode: "insensitive" } },
+      { customerEmail: { contains: q, mode: "insensitive" } },
       { description: { contains: q, mode: "insensitive" } },
     ];
   }
 
-  const [orders, total, grouped] = await Promise.all([
+  const [orders, total, grouped, missed, money] = await Promise.all([
     prisma.order.findMany({
       where,
       include: {
@@ -56,7 +75,7 @@ export async function GET(req: NextRequest) {
         route: { select: { name: true } },
         services: { select: { id: true, name: true, price: true, notes: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: sort === "delivered" ? [{ deliveredAt: "desc" }, { createdAt: "desc" }] : { createdAt: "desc" },
       skip: (page - 1) * limit,
       take: limit,
     }),
@@ -67,12 +86,23 @@ export async function GET(req: NextRequest) {
       where: { ...where, status: undefined },
       _count: { _all: true },
     }),
+    prisma.order.count({ where: { ...where, status: "PENDING", attempts: { gt: 0 } } }),
+    // Money collected across the whole filtered list (Delivered page totals)
+    prisma.order.aggregate({ where, _sum: { amountCollected: true } }),
   ]);
 
   const counts: Record<string, number> = {};
   for (const g of grouped) counts[g.status] = g._count._all;
+  counts.MISSED = missed;
 
-  return NextResponse.json({ orders, total, page, pages: Math.ceil(total / limit), counts });
+  return NextResponse.json({
+    orders,
+    total,
+    page,
+    pages: Math.ceil(total / limit),
+    counts,
+    collected: money._sum.amountCollected || 0,
+  });
 }
 
 const serviceSchema = z.object({
@@ -95,6 +125,8 @@ const createOrderSchema = z.object({
   /** What the driver collects at the door. 0 or missing = already paid */
   sellingPrice: z.number().min(0).max(100000).optional(),
   services: z.array(serviceSchema).optional(),
+  /** Create even though an open order exists at the same postcode */
+  allowDuplicate: z.boolean().optional(),
 });
 
 // POST /api/orders — create single order (admin)
@@ -109,6 +141,15 @@ export async function POST(req: NextRequest) {
 
     const blocked = await checkOrderAllowance(companyId);
     if (blocked) return blocked;
+
+    // Same order number: never twice. Same postcode with an open order: ask first.
+    const dup = await findDuplicate(companyId, data);
+    if (dup && (dup.kind === "ref" || !data.allowDuplicate)) {
+      return NextResponse.json(
+        { error: duplicateMessage(dup), duplicate: { ...dup, canOverride: dup.kind !== "ref" } },
+        { status: 409 }
+      );
+    }
 
     const prefixes = await companyPrefixes(companyId);
     const prefix = data.prefix && prefixes.includes(data.prefix.toUpperCase()) ? data.prefix.toUpperCase() : prefixes[0];

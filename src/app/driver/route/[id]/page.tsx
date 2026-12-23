@@ -254,8 +254,9 @@ export default function StopPage({ params }: { params: { id: string } }) {
       // Remember the next stop now: a rebooked order leaves the route when we reload it
       setResult({ outcome, message: d.customerMessage, day: outcome === "RESCHEDULE" ? rebookDay : undefined, nextId: nextStop?.id });
       setMode("view");
-      // A rebooked order goes back to the office and is no longer this driver's, so don't reload it
-      if (outcome === "RESCHEDULE") setOrder((o) => (o ? { ...o, status: "PENDING", scheduledFor: rebookDay } : o));
+      // A rebooked or returned order goes back to the office and is no longer this driver's, so don't reload it
+      if (outcome === "RESCHEDULE" || outcome === "RETURN")
+        setOrder((o) => (o ? { ...o, status: "PENDING", scheduledFor: outcome === "RESCHEDULE" ? rebookDay : o.scheduledFor } : o));
       else load();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not save — check your signal and try again", "error");
@@ -801,7 +802,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
       )}
 
       {/* Notes for the office: any time, any stop */}
-      {mode === "view" && result?.outcome !== "RESCHEDULE" && (
+      {mode === "view" && result?.outcome !== "RESCHEDULE" && result?.outcome !== "RETURN" && (
         <div className="mt-4 bg-white rounded-xl border border-slate-200 shadow-card p-5">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-slate-900">Notes for the office</h2>

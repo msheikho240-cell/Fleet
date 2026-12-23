@@ -8,6 +8,7 @@ import { toast } from "@/components/ui/Toast";
 interface ImportResult {
   imported: number;
   failed: number;
+  duplicates?: number;
   located: number;
   errors: { row: number; error: string }[];
 }
@@ -40,7 +41,12 @@ export default function ImportModal({ onClose, onDone }: { onClose: () => void; 
     try {
       const data = await api<ImportResult>("/api/orders/import", { method: "POST", json: { orders: rows } });
       setResult(data);
-      toast(`${data.imported} orders imported${data.failed ? ` · ${data.failed} failed` : ""}`, data.failed ? "info" : "success");
+      toast(
+        `${data.imported} orders imported${data.duplicates ? ` · ${data.duplicates} duplicates skipped` : ""}${
+          data.failed - (data.duplicates || 0) > 0 ? ` · ${data.failed - (data.duplicates || 0)} failed` : ""
+        }`,
+        data.failed ? "info" : "success"
+      );
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed");
@@ -96,7 +102,9 @@ export default function ImportModal({ onClose, onDone }: { onClose: () => void; 
       {result && (
         <div className="bg-brand-50 border border-brand-100 text-brand-800 p-4 rounded-lg mb-4 text-sm">
           <p className="font-semibold">
-            Imported {result.imported} · Failed {result.failed} · Located on map {result.located}
+            Imported {result.imported}
+            {result.duplicates ? ` · Duplicates skipped ${result.duplicates}` : ""} · Failed {result.failed - (result.duplicates || 0)} · Located on map{" "}
+            {result.located}
           </p>
           {result.errors.length > 0 && (
             <ul className="mt-2 text-red-600 text-xs space-y-0.5">

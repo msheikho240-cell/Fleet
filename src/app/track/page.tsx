@@ -105,6 +105,9 @@ function headline(r: TrackResult): { title: string; sub: string } {
           sub: `For ${new Date(order.scheduledFor).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. We'll update this page when the van sets off.`,
         };
       }
+      if (order.attempts > 0) {
+        return { title: "We tried to deliver", sub: "We'll be in touch to arrange a new delivery time." };
+      }
       return { title: "Order received", sub: "We're preparing your delivery and will schedule it soon." };
   }
 }

@@ -49,6 +49,8 @@ async function main() {
         recipientName: null,
         scheduledFor: null,
         attempts: 0,
+        lastAttemptAt: null,
+        lastAttemptBy: null,
         attemptPhoto: null,
         cancelledAt: null,
         amountCollected: null,

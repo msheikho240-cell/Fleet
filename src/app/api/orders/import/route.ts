@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { duplicateMessage, findDuplicate } from "@/lib/duplicates";
 import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
 import { isValidTrackingNumber, parseServicesCell } from "@/lib/tracking";
@@ -77,6 +78,10 @@ export async function POST(req: NextRequest) {
   const createdIds: string[] = [];
   const errors: { row: number; error: string }[] = [];
   let located = 0;
+  let duplicates = 0;
+  // Rows already seen in this file, so the same order twice in one sheet is caught too
+  const seenRefs = new Map<string, number>();
+  const seenPeople = new Map<string, number>();
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
@@ -90,6 +95,29 @@ export async function POST(req: NextRequest) {
     }
 
     const postcode = normalisePostcode(rawPostcode);
+
+    // Duplicates: same order number (in the sheet or already saved), or the same customer + postcode + items
+    const ref = pick(row, "externalRef").slice(0, 100);
+    const personKey = `${customerName.toLowerCase().replace(/\s+/g, " ")}|${postcode}|${pick(row, "description").toLowerCase()}`;
+    if (ref && seenRefs.has(ref.toLowerCase())) {
+      errors.push({ row: i + 2, error: `Duplicate: order number ${ref} is also on row ${seenRefs.get(ref.toLowerCase())}` });
+      duplicates++;
+      continue;
+    }
+    if (seenPeople.has(personKey)) {
+      errors.push({ row: i + 2, error: `Duplicate: same customer, postcode and items as row ${seenPeople.get(personKey)}` });
+      duplicates++;
+      continue;
+    }
+    const dup = await findDuplicate(companyId, { externalRef: ref, postcode, customerName });
+    if (dup && (dup.kind === "ref" || dup.sameCustomer)) {
+      errors.push({ row: i + 2, error: `Duplicate: ${duplicateMessage(dup)}` });
+      duplicates++;
+      continue;
+    }
+    if (ref) seenRefs.set(ref.toLowerCase(), i + 2);
+    seenPeople.set(personKey, i + 2);
+
     const ll = coords.get(postcode);
     if (ll) located++;
     const wantedPrefix = pick(row, "prefix").toUpperCase();
@@ -104,7 +132,7 @@ export async function POST(req: NextRequest) {
           trackingNumber: given && isValidTrackingNumber(given) ? given : await uniqueTrackingNumber(prefix),
           companyId,
           source: "csv",
-          externalRef: pick(row, "externalRef").slice(0, 100) || null,
+          externalRef: ref || null,
           customerName,
           customerEmail: pick(row, "customerEmail") || null,
           customerPhone: pick(row, "customerPhone") || null,
@@ -133,6 +161,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     imported: createdIds.length,
     failed: errors.length,
+    duplicates,
     located,
     errors: errors.slice(0, 20), // Show first 20 errors
   });

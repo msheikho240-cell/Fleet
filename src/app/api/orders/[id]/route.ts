@@ -4,6 +4,7 @@ import { authorize } from "@/lib/auth";
 import { geocodePostcode, normalisePostcode } from "@/lib/geo";
 import { logEvent } from "@/lib/events";
 import { parseLocalDate } from "@/lib/dates";
+import { duplicateMessage, findDuplicate } from "@/lib/duplicates";
 import { z } from "zod";
 
 type Ctx = { params: { id: string } };
@@ -83,7 +84,13 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       }
       data.amountToCollect = fields.sellingPrice && fields.sellingPrice > 0 ? fields.sellingPrice : null;
     }
-    if (fields.externalRef !== undefined) data.externalRef = fields.externalRef?.trim() || null;
+    if (fields.externalRef !== undefined) {
+      data.externalRef = fields.externalRef?.trim() || null;
+      if (data.externalRef && data.externalRef !== existing.externalRef) {
+        const dup = await findDuplicate(companyId, { externalRef: data.externalRef as string }, existing.id);
+        if (dup?.kind === "ref") return NextResponse.json({ error: duplicateMessage(dup) }, { status: 409 });
+      }
+    }
 
     if (fields.postcode) {
       const pc = normalisePostcode(fields.postcode);

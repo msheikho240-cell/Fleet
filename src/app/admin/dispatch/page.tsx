@@ -11,7 +11,8 @@ import RoutePlanner from "@/components/dispatch/RoutePlanner";
 import OrderDrawer from "@/components/dispatch/OrderDrawer";
 import type { Driver, EditableOrder, Order, Vehicle } from "@/components/dispatch/types";
 
-const FILTERS = ["", "PENDING", "ASSIGNED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED", "CANCELLED"];
+// "MISSED" = back in Pending after a failed delivery attempt
+const FILTERS = ["", "PENDING", "MISSED", "ASSIGNED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED", "CANCELLED"];
 const PLANNABLE = ["PENDING", "FAILED"];
 
 export default function DispatchPage() {
@@ -154,13 +155,13 @@ export default function DispatchPage() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search name, postcode, tracking, phone…"
+            placeholder="Search order no., tracking, name, postcode, phone…"
             className="w-full pl-10 pr-3 py-2.5 bg-white border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-transparent outline-none shadow-card"
           />
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
           {FILTERS.map((s) => {
-            const style = s ? statusStyle(s) : null;
+            const style = s === "MISSED" ? statusStyle("FAILED") : s ? statusStyle(s) : null;
             const active = statusFilter === s;
             return (
               <button
@@ -171,7 +172,7 @@ export default function DispatchPage() {
                 }`}
               >
                 {style && !active && <span className={`w-2 h-2 rounded-full ${style.dot}`} />}
-                {s ? STATUS_LABELS[s] : "All"}
+                {s === "MISSED" ? "Missed" : s ? STATUS_LABELS[s] : "All"}
                 {s && counts[s] ? <span className={active ? "text-brand-100" : "text-slate-400"}>{counts[s]}</span> : null}
               </button>
             );
@@ -308,6 +309,19 @@ export default function DispatchPage() {
                           <p className="text-[11px] text-slate-500 mt-1 max-w-[150px] truncate" title={order.failureReason}>
                             {order.failureReason}
                           </p>
+                        )}
+                        {order.status === "PENDING" && order.attempts > 0 && (
+                          <div className="mt-1 text-[11px] leading-snug max-w-[190px]">
+                            <p className="font-semibold text-red-700">
+                              Missed {order.attempts}×{order.failureReason ? ` · ${order.failureReason}` : ""}
+                            </p>
+                            {order.lastAttemptAt && (
+                              <p className="text-slate-500">
+                                {new Date(order.lastAttemptAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                                {order.lastAttemptBy ? ` · ${order.lastAttemptBy}` : ""}
+                              </p>
+                            )}
+                          </div>
                         )}
                         {order.attempts > 0 && !["FAILED", "CANCELLED"].includes(order.status) && order.status !== "PENDING" && (
                           <p className="text-[11px] font-semibold text-red-600 mt-1 whitespace-nowrap">Attempt {order.attempts + 1}</p>

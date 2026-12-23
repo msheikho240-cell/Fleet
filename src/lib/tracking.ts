@@ -97,7 +97,7 @@ export type AttemptOutcome = "RETRY_TODAY" | "RESCHEDULE" | "RETURN" | "CANCEL";
 export const ATTEMPT_OUTCOMES: { id: AttemptOutcome; label: string; hint: string }[] = [
   { id: "RETRY_TODAY", label: "Try again later today", hint: "Moves to the end of your route" },
   { id: "RESCHEDULE", label: "Rebook for another day", hint: "Goes back to the office with the new date" },
-  { id: "RETURN", label: "Bring back to depot", hint: "The office decides what happens next" },
+  { id: "RETURN", label: "Bring back to depot", hint: "Goes back to Pending for the office to plan again" },
   { id: "CANCEL", label: "Cancel the order", hint: "Customer doesn't want it any more" },
 ];
 

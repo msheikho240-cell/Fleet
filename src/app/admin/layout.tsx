@@ -10,6 +10,7 @@ const adminNav: NavItem[] = [
   { label: "Overview", href: "/admin/overview" },
   { label: "Live Map", href: "/admin/live" },
   { label: "Dispatch", href: "/admin/dispatch" },
+  { label: "Delivered", href: "/admin/delivered" },
   { label: "Routes", href: "/admin/routes" },
   { label: "Drivers", href: "/admin/drivers" },
   { label: "Vehicles", href: "/admin/vehicles" },

@@ -62,6 +62,9 @@ const createRouteSchema = z.object({
   orderSequence: z.array(orderSequenceSchema).optional(),
 });
 
+/** Orders that can go on a new route: waiting in Pending (or returned as failed by an older version). */
+const PLANNABLE = ["PENDING", "FAILED"];
+
 export async function POST(req: NextRequest) {
   const auth = await authorize(req, "ADMIN");
   if (auth instanceof Response) return auth;
@@ -91,9 +94,32 @@ export async function POST(req: NextRequest) {
     if (data.vehicleId && !vehicle) return NextResponse.json({ error: "Vehicle not found" }, { status: 400 });
 
     // Every stop must belong to this company
-    const ids = sequence.map((s) => s.id);
-    const owned = await prisma.order.count({ where: { id: { in: ids }, companyId } });
-    if (owned !== ids.length) return NextResponse.json({ error: "Some orders were not found" }, { status: 400 });
+    const ids = Array.from(new Set(sequence.map((s) => s.id)));
+    if (ids.length !== sequence.length) return NextResponse.json({ error: "The same order is in the list twice" }, { status: 400 });
+    const current = await prisma.order.findMany({
+      where: { id: { in: ids }, companyId },
+      select: { id: true, trackingNumber: true, status: true, routeId: true, driver: { select: { name: true } } },
+    });
+    if (current.length !== ids.length) return NextResponse.json({ error: "Some orders were not found" }, { status: 400 });
+
+    // One driver per order: an order already on a route stays there until it's taken off (Back to Pending)
+    const taken = current.filter((o) => !PLANNABLE.includes(o.status));
+    if (taken.length) {
+      const first = taken[0];
+      const why =
+        first.status === "DELIVERED"
+          ? "is already delivered"
+          : first.status === "CANCELLED"
+            ? "is cancelled"
+            : `is already with ${first.driver?.name || "another driver"}`;
+      return NextResponse.json(
+        {
+          error: `${first.trackingNumber} ${why}${taken.length > 1 ? ` (and ${taken.length - 1} more)` : ""}. Take it off that route first.`,
+          taken: taken.map((o) => o.trackingNumber),
+        },
+        { status: 409 }
+      );
+    }
 
     // Make sure every stop has coordinates, then work out the planned distance/time
     await ensureOrderCoordinates(ids);
@@ -123,7 +149,15 @@ export async function POST(req: NextRequest) {
     const distanceKm = road ? road.distanceKm : stats.located ? stats.distanceKm : null;
     const totalMinutes = road ? road.minutes + stats.stopMinutes : stats.located ? stats.totalMinutes : null;
 
-    const route = await prisma.$transaction(async (tx) => {
+    let route;
+    try {
+      route = await prisma.$transaction(async (tx) => {
+      // Claim the orders first, so two people planning at once can't both get them
+      const claimed = await tx.order.updateMany({
+        where: { id: { in: ids }, companyId, status: { in: PLANNABLE as ("PENDING" | "FAILED")[] } },
+        data: { status: "ASSIGNED" },
+      });
+      if (claimed.count !== ids.length) throw new Error("ORDERS_TAKEN");
       const r = await tx.route.create({
         data: {
           name: data.name,
@@ -150,7 +184,13 @@ export async function POST(req: NextRequest) {
         });
       }
       return r;
-    });
+      });
+    } catch (e) {
+      if (e instanceof Error && e.message === "ORDERS_TAKEN") {
+        return NextResponse.json({ error: "Some of these orders were just planned by someone else. Refresh and try again." }, { status: 409 });
+      }
+      throw e;
+    }
 
     await logEvents(ids, "ASSIGNED", `Booked onto a delivery route with ${driver.name.split(" ")[0]}`);
 

@@ -22,8 +22,9 @@ export async function api<T = unknown>(url: string, init?: RequestInit & { json?
   }
   if (!res.ok) {
     const msg = (data as { error?: string } | null)?.error || `Something went wrong (${res.status})`;
-    const err = new Error(msg) as Error & { status?: number; upgrade?: boolean };
+    const err = new Error(msg) as Error & { status?: number; upgrade?: boolean; data?: unknown };
     err.status = res.status;
+    err.data = data;
     err.upgrade = !!(data as { upgrade?: boolean } | null)?.upgrade;
     throw err;
   }

@@ -206,6 +206,9 @@ model Order {
   scheduledFor DateTime?
   /// Number of failed delivery attempts
   attempts     Int       @default(0)
+  /// When and by whom the last failed attempt was made
+  lastAttemptAt DateTime?
+  lastAttemptBy String?
   /// Photo taken at the last failed attempt (e.g. the front door)
   attemptPhoto String?
   cancelledAt  DateTime?
@@ -228,6 +231,8 @@ model Order {
   @@index([routeId])
   @@index([deliveredAt])
   @@index([companyId, scheduledFor])
+  @@index([companyId, postcode])
+  @@index([companyId, deliveredAt])
   @@map("orders")
 }
 

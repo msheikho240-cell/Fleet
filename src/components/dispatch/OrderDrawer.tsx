@@ -33,6 +33,8 @@ interface FullOrder {
   scheduledFor: string | null;
   attempts: number;
   attemptPhoto: string | null;
+  lastAttemptAt: string | null;
+  lastAttemptBy: string | null;
   amountToCollect: number | null;
   amountCollected: number | null;
   paymentMethod: string | null;
@@ -312,9 +314,17 @@ export default function OrderDrawer({
                             ? "Couldn't deliver, back to depot"
                             : order.status === "DELIVERED"
                               ? "Delivered after a missed attempt"
-                              : "Missed delivery"}
+                              : order.status === "PENDING"
+                                ? "Missed delivery, back in Pending"
+                                : "Missed delivery"}
                       </p>
                       {order.failureReason && <p className="text-slate-600">{order.failureReason}</p>}
+                      {order.lastAttemptAt && (
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Last try {new Date(order.lastAttemptAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+                          {order.lastAttemptBy ? ` by ${order.lastAttemptBy}` : ""}
+                        </p>
+                      )}
                     </div>
                     {order.attempts > 0 && (
                       <span className="text-[11px] font-semibold bg-white border border-red-100 text-red-700 rounded-md px-2 py-0.5 whitespace-nowrap">
