@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
     select: {
       id: true,
       companyId: true,
-      company: { select: { name: true, brandColor: true, phone: true, email: true } },
+      company: { select: { name: true, brandColor: true, phone: true, email: true, closedAt: true } },
       trackingNumber: true,
       status: true,
       customerName: true,
@@ -73,7 +73,8 @@ export async function GET(req: NextRequest) {
     },
   });
 
-  if (!order) {
+  // A company that has left takes its tracking links with it
+  if (!order || order.company?.closedAt) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
@@ -168,6 +169,7 @@ export async function GET(req: NextRequest) {
     order: {
       ...rest,
       failureReason: publicFailureReason(rest.failureReason),
+      company: rest.company ? { name: rest.company.name, brandColor: rest.company.brandColor, phone: rest.company.phone, email: rest.company.email } : null,
       driver: driver ? { name: driver.name.split(" ")[0] } : null,
     },
     live: { stopsBefore, eta, van, scheduledFor, path },

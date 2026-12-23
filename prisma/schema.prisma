@@ -49,6 +49,17 @@ model Company {
   stripeCustomerId     String?            @unique
   stripeSubscriptionId String?            @unique
 
+  // Platform owner controls (null = the plan's default)
+  maxDrivers        Int?
+  maxOrdersPerMonth Int?
+  /// null = as the plan allows
+  apiAccess         Boolean?
+  csvImport         Boolean   @default(true)
+  /// Private note for the platform owner, never shown to the company
+  ownerNote         String?
+  /// Set when the company leaves (account closed); data can then be exported and deleted
+  closedAt          DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

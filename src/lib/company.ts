@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { geocodePostcode, getDepot, normalisePostcode } from "@/lib/geo";
-import { planInfo, subscriptionState } from "@/lib/plans";
+import { effectiveLimits, planInfo, subscriptionState } from "@/lib/plans";
 import { parsePrefixes } from "@/lib/tracking";
 import type { LatLng } from "@/lib/route-math";
 
@@ -74,13 +74,13 @@ export async function checkOrderAllowance(companyId: string, count = 1): Promise
   if (!c) return NextResponse.json({ error: "Company not found" }, { status: 404 });
   const state = subscriptionState(c);
   if (!state.active) return paymentRequired(state.message || "Your subscription is not active");
-  const limit = planInfo(c.plan).ordersPerMonth;
+  const limit = effectiveLimits(c).ordersPerMonth;
   if (limit != null) {
     const { ordersThisMonth } = await companyUsage(companyId);
     if (ordersThisMonth + count > limit) {
       const left = Math.max(0, limit - ordersThisMonth);
       return paymentRequired(
-        `Your ${planInfo(c.plan).name} plan includes ${limit.toLocaleString("en-GB")} orders a month (${left} left). Upgrade in Settings to add more.`
+        `Your account includes ${limit.toLocaleString("en-GB")} orders a month (${left} left). Upgrade in Settings to add more.`
       );
     }
   }
@@ -92,11 +92,11 @@ export async function checkDriverAllowance(companyId: string): Promise<Response 
   if (!c) return NextResponse.json({ error: "Company not found" }, { status: 404 });
   const state = subscriptionState(c);
   if (!state.active) return paymentRequired(state.message || "Your subscription is not active");
-  const limit = planInfo(c.plan).drivers;
+  const limit = effectiveLimits(c).drivers;
   if (limit != null) {
     const { drivers } = await companyUsage(companyId);
     if (drivers >= limit) {
-      return paymentRequired(`Your ${planInfo(c.plan).name} plan includes ${limit} drivers. Upgrade in Settings to add more.`);
+      return paymentRequired(`Your account includes ${limit} drivers. Upgrade in Settings to add more.`);
     }
   }
   return null;

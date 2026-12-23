@@ -7,6 +7,7 @@ import { saveImage, UploadError } from "@/lib/uploads";
 import { formatMoney, isDone, paymentMethodLabel, PAYMENT_METHODS } from "@/lib/tracking";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
+import { randomBytes } from "crypto";
 
 const asFile = (v: FormDataEntryValue | null) => (v instanceof File && v.size > 0 ? v : null);
 
@@ -88,7 +89,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       }
       const dir = path.join(process.cwd(), "public", "uploads", "proofs");
       await mkdir(dir, { recursive: true });
-      const filename = `${base.replace(/[^A-Za-z0-9-]/g, "")}-${Date.now()}-signature.png`;
+      const filename = `${base.replace(/[^A-Za-z0-9-]/g, "")}-${Date.now()}-${randomBytes(8).toString("hex")}-signature.png`;
       await writeFile(path.join(dir, filename), buf);
       proofSignature = `/uploads/proofs/${filename}`;
     }

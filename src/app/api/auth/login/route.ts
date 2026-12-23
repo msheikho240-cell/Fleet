@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
 
     const user = await prisma.user.findFirst({
       where: { email: { equals: email.trim(), mode: "insensitive" } },
-      include: { company: { select: { status: true } } },
+      include: { company: { select: { status: true, closedAt: true } } },
     });
     if (!user || !user.active) {
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 });
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
     }
 
     // A paused company can't sign in (the platform owner always can)
-    if (user.role !== "SUPER_ADMIN" && user.company?.status === "SUSPENDED") {
+    if (user.role !== "SUPER_ADMIN" && user.company && (user.company.status === "SUSPENDED" || user.company.closedAt)) {
       return NextResponse.json({ error: "This account is paused. Please contact support." }, { status: 403 });
     }
 

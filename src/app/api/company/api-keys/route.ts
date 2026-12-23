@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
 import { generateApiKey } from "@/lib/apikeys";
-import { planInfo } from "@/lib/plans";
+import { effectiveLimits } from "@/lib/plans";
 import { z } from "zod";
 
 // GET /api/company/api-keys (company admin)
@@ -23,9 +23,9 @@ export async function POST(req: NextRequest) {
   const auth = await authorize(req, "ADMIN");
   if (auth instanceof Response) return auth;
 
-  const company = await prisma.company.findUnique({ where: { id: auth.companyId }, select: { plan: true } });
-  if (!company || !planInfo(company.plan).api) {
-    return NextResponse.json({ error: "API access is included in the Pro and Business plans", upgrade: true }, { status: 402 });
+  const company = await prisma.company.findUnique({ where: { id: auth.companyId }, select: { plan: true, apiAccess: true } });
+  if (!company || !effectiveLimits(company).api) {
+    return NextResponse.json({ error: "API access isn't included in your plan", upgrade: true }, { status: 402 });
   }
 
   let name = "API key";

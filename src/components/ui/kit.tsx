@@ -20,6 +20,11 @@ export async function api<T = unknown>(url: string, init?: RequestInit & { json?
   if (res.status === 401 && typeof window !== "undefined") {
     window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
   }
+  // The company was paused or closed while signed in
+  if (res.status === 403 && (data as { locked?: boolean } | null)?.locked && typeof window !== "undefined") {
+    await fetch("/api/auth/me", { method: "DELETE" }).catch(() => {});
+    window.location.href = "/login?paused=1";
+  }
   if (!res.ok) {
     const msg = (data as { error?: string } | null)?.error || `Something went wrong (${res.status})`;
     const err = new Error(msg) as Error & { status?: number; upgrade?: boolean; data?: unknown };

@@ -69,6 +69,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Maximum 500 orders per import" }, { status: 400 });
   }
 
+  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { csvImport: true } });
+  if (company && company.csvImport === false) {
+    return NextResponse.json({ error: "Importing orders isn't switched on for this account" }, { status: 403 });
+  }
   const blocked = await checkOrderAllowance(companyId, rows.length);
   if (blocked) return blocked;
   const prefixes = await companyPrefixes(companyId);

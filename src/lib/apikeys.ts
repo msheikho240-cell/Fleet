@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
-import { planInfo, subscriptionState } from "@/lib/plans";
+import { effectiveLimits, isLockedOut, subscriptionState } from "@/lib/plans";
 
 /** New secret key. Only its hash is stored, so it can be shown once. */
 export function generateApiKey(): { key: string; prefix: string; hash: string } {
@@ -32,12 +32,26 @@ export async function authenticateApiKey(req: NextRequest): Promise<ApiCaller | 
 
   const found = await prisma.apiKey.findUnique({
     where: { keyHash: hashApiKey(key) },
-    include: { company: { select: { id: true, plan: true, status: true, trialEndsAt: true, currentPeriodEnd: true } } },
+    include: {
+      company: {
+        select: {
+          id: true,
+          plan: true,
+          status: true,
+          trialEndsAt: true,
+          currentPeriodEnd: true,
+          stripeSubscriptionId: true,
+          closedAt: true,
+          apiAccess: true,
+        },
+      },
+    },
   });
   if (!found || found.revokedAt) return apiError(401, "Invalid or revoked API key");
 
   const c = found.company;
-  if (!planInfo(c.plan).api) return apiError(403, `API access is not included in the ${planInfo(c.plan).name} plan`);
+  if (isLockedOut(c)) return apiError(403, "This account is paused");
+  if (!effectiveLimits(c).api) return apiError(403, "API access is not switched on for this account");
   const state = subscriptionState(c);
   if (!state.active) return apiError(402, state.message || "Subscription not active");
 

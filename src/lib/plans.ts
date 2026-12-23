@@ -74,6 +74,33 @@ export interface CompanySubscription {
   status: string;
   trialEndsAt: Date | string | null;
   currentPeriodEnd: Date | string | null;
+  /** Billed through Stripe (renews itself) — otherwise "paid until" is set by the platform owner */
+  stripeSubscriptionId?: string | null;
+  closedAt?: Date | string | null;
+}
+
+export interface CompanyLimits {
+  plan: string;
+  maxDrivers?: number | null;
+  maxOrdersPerMonth?: number | null;
+  apiAccess?: boolean | null;
+  csvImport?: boolean | null;
+}
+
+/** What this company may use: the plan's limits, unless the platform owner set something else. */
+export function effectiveLimits(c: CompanyLimits): { drivers: number | null; ordersPerMonth: number | null; api: boolean; csvImport: boolean } {
+  const plan = planInfo(c.plan);
+  return {
+    drivers: c.maxDrivers != null ? c.maxDrivers : plan.drivers,
+    ordersPerMonth: c.maxOrdersPerMonth != null ? c.maxOrdersPerMonth : plan.ordersPerMonth,
+    api: c.apiAccess != null ? c.apiAccess : plan.api,
+    csvImport: c.csvImport !== false,
+  };
+}
+
+/** Paused by the platform owner or closed: nobody from the company can use the app. */
+export function isLockedOut(c: { status: string; closedAt?: Date | string | null }): boolean {
+  return c.status === "SUSPENDED" || !!c.closedAt;
 }
 
 export interface SubscriptionState {
@@ -89,9 +116,22 @@ const GRACE_DAYS = 7;
 /** Can this company create new orders / routes / drivers right now? */
 export function subscriptionState(c: CompanySubscription, now = new Date()): SubscriptionState {
   const day = 86400000;
+  if (c.closedAt) return { active: false, message: "This account is closed.", tone: "danger", trialDaysLeft: null };
   switch (c.status) {
-    case "ACTIVE":
+    case "ACTIVE": {
+      // Paid by invoice/bank transfer: "paid until" date set by the platform owner, then 7 days' grace
+      if (!c.stripeSubscriptionId && c.currentPeriodEnd) {
+        const end = new Date(c.currentPeriodEnd).getTime();
+        if (now.getTime() > end) {
+          const graceLeft = Math.ceil((end + GRACE_DAYS * day - now.getTime()) / day);
+          if (graceLeft > 0) {
+            return { active: true, message: `Payment due — ${graceLeft} day${graceLeft === 1 ? "" : "s"} before the account pauses.`, tone: "warn", trialDaysLeft: null };
+          }
+          return { active: false, message: "Payment overdue — the account is paused until it's paid.", tone: "danger", trialDaysLeft: null };
+        }
+      }
       return { active: true, message: null, tone: "ok", trialDaysLeft: null };
+    }
     case "TRIALING": {
       const end = c.trialEndsAt ? new Date(c.trialEndsAt) : null;
       if (!end) return { active: true, message: null, tone: "ok", trialDaysLeft: null };

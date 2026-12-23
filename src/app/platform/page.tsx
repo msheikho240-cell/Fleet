@@ -3,31 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatLimit } from "@/lib/plans";
 import { timeAgo } from "@/lib/dates";
-import { api, btnSecondary, EmptyState, ICON, Icon, Modal, PageHeader, PageLoader } from "@/components/ui/kit";
+import { api, btnPrimary, EmptyState, ICON, Icon, PageHeader, PageLoader } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
+import CompanyPanel, { type CompanyRow } from "@/components/platform/CompanyPanel";
+import AddCompanyModal from "@/components/platform/AddCompanyModal";
 
-interface Row {
-  id: string;
-  name: string;
-  slug: string;
-  email: string | null;
-  phone: string | null;
-  plan: string;
-  planName: string;
-  price: number;
-  status: string;
-  active: boolean;
-  trialDaysLeft: number | null;
-  trialEndsAt: string | null;
-  currentPeriodEnd: string | null;
-  hasStripe: boolean;
-  isOwnCompany: boolean;
-  paying: boolean;
-  contact: { name: string; email: string; phone: string | null } | null;
-  usage: { drivers: number; driverLimit: number | null; ordersThisMonth: number; orderLimit: number | null; ordersThisWeek: number };
-  lastOrderAt: string | null;
-  createdAt: string;
-}
+type Row = CompanyRow;
 
 interface Data {
   companies: Row[];
@@ -42,13 +23,14 @@ const STATUS_PILL: Record<string, string> = {
   SUSPENDED: "bg-red-50 text-red-700",
 };
 
-const FILTERS = ["All", "Paying", "Trial", "Needs attention"];
+const FILTERS = ["All", "Paying", "Trial", "Needs attention", "Paused or closed"];
 
 export default function PlatformPage() {
   const [data, setData] = useState<Data | null>(null);
   const [filter, setFilter] = useState("All");
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState<Row | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(() => {
     api<Data>("/api/platform/companies")
@@ -56,6 +38,11 @@ export default function PlatformPage() {
       .catch((e) => toast(e.message, "error"));
   }, []);
   useEffect(load, [load]);
+  // Keep the open panel in step with the latest data (and close it if the company was deleted)
+  useEffect(() => {
+    if (!data) return;
+    setEdit((e) => (e ? data.companies.find((c) => c.id === e.id) || null : e));
+  }, [data]);
 
   const rows = useMemo(() => {
     if (!data) return [];
@@ -63,7 +50,8 @@ export default function PlatformPage() {
       if (q && !`${c.name} ${c.email} ${c.contact?.email} ${c.contact?.name}`.toLowerCase().includes(q.toLowerCase())) return false;
       if (filter === "Paying") return c.paying;
       if (filter === "Trial") return c.status === "TRIALING";
-      if (filter === "Needs attention") return !c.active || c.status === "PAST_DUE" || (c.trialDaysLeft != null && c.trialDaysLeft <= 3);
+      if (filter === "Needs attention") return !c.locked && (!c.active || c.status === "PAST_DUE" || !!c.message || (c.trialDaysLeft != null && c.trialDaysLeft <= 3));
+      if (filter === "Paused or closed") return c.locked;
       return true;
     });
   }, [data, filter, q]);
@@ -73,7 +61,15 @@ export default function PlatformPage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 animate-fade-in">
-      <PageHeader title="Platform" subtitle="Every company using the app, their plan and usage" />
+      <PageHeader
+        title="Platform"
+        subtitle="Only you see this page. Each company sees only its own data."
+        actions={
+          <button onClick={() => setAdding(true)} className={btnPrimary}>
+            <Icon d={ICON.plus} className="w-4 h-4" /> Add company
+          </button>
+        }
+      />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
         {[
@@ -119,7 +115,7 @@ export default function PlatformPage() {
       </div>
 
       {rows.length === 0 ? (
-        <EmptyState icon={ICON.building} title="No companies here" text="Companies appear when they sign up at /signup." />
+        <EmptyState icon={ICON.building} title="No companies here" text="Add a company yourself, or they can start a trial at /signup." />
       ) : (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-card">
           <div className="overflow-x-auto">
@@ -137,7 +133,7 @@ export default function PlatformPage() {
                 {rows.map((c) => {
                   const orderPct = c.usage.orderLimit ? c.usage.ordersThisMonth / c.usage.orderLimit : 0;
                   return (
-                    <tr key={c.id} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                    <tr key={c.id} onClick={() => setEdit(c)} className={`border-b border-slate-100 last:border-0 hover:bg-slate-50/60 cursor-pointer ${c.locked ? "opacity-60" : ""}`}>
                       <td className="p-4">
                         <p className="font-semibold text-slate-900">
                           {c.name} {c.isOwnCompany && <span className="text-[10px] font-bold text-brand-600 ml-1">YOU</span>}
@@ -150,11 +146,22 @@ export default function PlatformPage() {
                       <td className="p-4">
                         <div className="flex items-center gap-2">
                           <span className="font-medium text-slate-800">{c.planName}</span>
-                          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${STATUS_PILL[c.status] || ""}`}>
-                            {c.status === "TRIALING" && c.trialDaysLeft != null ? (c.trialDaysLeft > 0 ? `${c.trialDaysLeft}d left` : "Trial over") : c.status.replace("_", " ").toLowerCase()}
+                          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-md ${c.closedAt ? STATUS_PILL.CANCELED : STATUS_PILL[c.status] || ""}`}>
+                            {c.closedAt
+                              ? "closed"
+                              : c.status === "SUSPENDED"
+                                ? "paused"
+                                : c.status === "TRIALING" && c.trialDaysLeft != null
+                                  ? c.trialDaysLeft > 0
+                                    ? `${c.trialDaysLeft}d left`
+                                    : "trial over"
+                                  : c.active
+                                    ? c.status.replace("_", " ").toLowerCase()
+                                    : "not active"}
                           </span>
                         </div>
                         {c.paying && <p className="text-xs text-brand-800 font-semibold">£{c.price}/mo{c.hasStripe ? " · Stripe" : ""}</p>}
+                        {c.message && !c.locked && <p className="text-[11px] text-amber-700 max-w-[220px]">{c.message}</p>}
                       </td>
                       <td className="p-4 tabular-nums text-slate-700">
                         {c.usage.drivers} <span className="text-slate-400">/ {formatLimit(c.usage.driverLimit)}</span>
@@ -181,70 +188,16 @@ export default function PlatformPage() {
         </div>
       )}
 
-      {edit && <ManageModal row={edit} onClose={() => setEdit(null)} onSaved={load} />}
+      {edit && (
+        <CompanyPanel
+          row={edit}
+          onClose={() => setEdit(null)}
+          onSaved={() => {
+            load();
+          }}
+        />
+      )}
+      {adding && <AddCompanyModal onClose={() => setAdding(false)} onCreated={load} />}
     </div>
-  );
-}
-
-function ManageModal({ row, onClose, onSaved }: { row: Row; onClose: () => void; onSaved: () => void }) {
-  const [busy, setBusy] = useState(false);
-
-  const patch = async (json: Record<string, unknown>, msg: string) => {
-    setBusy(true);
-    try {
-      await api(`/api/platform/companies/${row.id}`, { method: "PATCH", json });
-      toast(msg);
-      onSaved();
-      onClose();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed", "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal title={row.name} subtitle={`${row.planName} · ${row.status.toLowerCase()}`} icon={ICON.building} onClose={onClose}>
-      <div className="space-y-5">
-        {row.hasStripe && (
-          <p className="text-xs bg-amber-50 border border-amber-100 text-amber-900 rounded-lg px-3 py-2">
-            This company pays through Stripe. Changes here are overwritten the next time Stripe reports a payment — change their subscription in Stripe instead.
-          </p>
-        )}
-        <div>
-          <p className="text-xs font-bold text-slate-500 mb-2">Set plan (marks it active)</p>
-          <div className="grid grid-cols-3 gap-2">
-            {["STARTER", "PRO", "BUSINESS"].map((p) => (
-              <button key={p} disabled={busy} onClick={() => patch({ plan: p, status: "ACTIVE" }, `${row.name} is now on ${p.toLowerCase()}`)} className={`${btnSecondary} ${row.plan === p && row.status === "ACTIVE" ? "!border-brand-400 !text-brand-700" : ""}`}>
-                {p.charAt(0) + p.slice(1).toLowerCase()}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <p className="text-xs font-bold text-slate-500 mb-2">Free trial</p>
-          <div className="grid grid-cols-3 gap-2">
-            {[7, 14, 30].map((d) => (
-              <button key={d} disabled={busy} onClick={() => patch({ extendTrialDays: d }, `Trial extended by ${d} days`)} className={btnSecondary}>
-                +{d} days
-              </button>
-            ))}
-          </div>
-        </div>
-        {!row.isOwnCompany && (
-          <div className="pt-4 border-t border-slate-100">
-            {row.status === "SUSPENDED" ? (
-              <button disabled={busy} onClick={() => patch({ status: "ACTIVE" }, "Account restored")} className={`${btnSecondary} w-full`}>
-                Restore access
-              </button>
-            ) : (
-              <button disabled={busy} onClick={() => patch({ status: "SUSPENDED" }, "Account paused — they can't sign in")} className="w-full px-4 py-2.5 rounded-lg text-sm font-semibold text-red-600 border border-red-200 hover:bg-red-50">
-                Pause account (block sign-in)
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </Modal>
   );
 }

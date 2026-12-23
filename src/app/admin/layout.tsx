@@ -2,7 +2,8 @@ import Link from "next/link";
 import Sidebar, { type NavItem } from "@/components/ui/Sidebar";
 import { getSession } from "@/lib/auth";
 import prisma from "@/lib/db";
-import { subscriptionState } from "@/lib/plans";
+import { isLockedOut, subscriptionState } from "@/lib/plans";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -22,9 +23,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const company = session?.companyId
     ? await prisma.company.findUnique({
         where: { id: session.companyId },
-        select: { name: true, plan: true, status: true, trialEndsAt: true, currentPeriodEnd: true },
+        select: { name: true, plan: true, status: true, trialEndsAt: true, currentPeriodEnd: true, stripeSubscriptionId: true, closedAt: true },
       })
     : null;
+  // Paused or closed by the platform owner: straight back to sign-in
+  if (company && session?.role !== "SUPER_ADMIN" && isLockedOut(company)) redirect("/login?paused=1");
   const sub = company ? subscriptionState(company) : null;
 
   const items = session?.role === "SUPER_ADMIN" ? [...adminNav, { label: "Platform", href: "/platform" }] : adminNav;

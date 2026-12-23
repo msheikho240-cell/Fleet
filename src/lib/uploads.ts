@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from "fs/promises";
+import { randomBytes } from "crypto";
 import path from "path";
 
 const IMAGE_EXT: Record<string, string> = {
@@ -23,7 +24,8 @@ export async function saveImage(file: File, folder: "proofs" | "attempts", baseN
   const dir = path.join(process.cwd(), "public", "uploads", folder);
   await mkdir(dir, { recursive: true });
   const safeBase = baseName.replace(/[^A-Za-z0-9-]/g, "");
-  const filename = `${safeBase}-${Date.now()}.${IMAGE_EXT[file.type] || "jpg"}`;
+  // A random part makes the address impossible to guess (photos are only reachable by their link)
+  const filename = `${safeBase}-${Date.now()}-${randomBytes(8).toString("hex")}.${IMAGE_EXT[file.type] || "jpg"}`;
   await writeFile(path.join(dir, filename), Buffer.from(await file.arrayBuffer()));
   return `/uploads/${folder}/${filename}`;
 }

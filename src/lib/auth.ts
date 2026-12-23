@@ -81,7 +81,29 @@ export async function authorize(req: NextRequest, level: "ADMIN" | "DRIVER"): Pr
     // Old sessions from before companies existed, or a platform owner with no company of their own
     return deny(401, "Please sign in again");
   }
+  // A paused or closed company is shut out at once, even mid-session
+  if (session.role !== "SUPER_ADMIN" && (await companyLockedOut(session.companyId))) {
+    return NextResponse.json({ error: "This account is paused. Please contact support.", locked: true }, { status: 403 });
+  }
   return { session, companyId: session.companyId, isAdmin: admin };
+}
+
+const lockCache = new Map<string, { locked: boolean; at: number }>();
+
+/** Paused (SUSPENDED) or closed. Cached for a few seconds so it isn't a query on every request. */
+export async function companyLockedOut(companyId: string): Promise<boolean> {
+  const hit = lockCache.get(companyId);
+  if (hit && Date.now() - hit.at < 10_000) return hit.locked;
+  const { default: prisma } = await import("@/lib/db");
+  const c = await prisma.company.findUnique({ where: { id: companyId }, select: { status: true, closedAt: true } });
+  const locked = !c || c.status === "SUSPENDED" || !!c.closedAt;
+  lockCache.set(companyId, { locked, at: Date.now() });
+  return locked;
+}
+
+/** Forget the cached state after the platform owner changes a company. */
+export function clearCompanyLock(companyId: string) {
+  lockCache.delete(companyId);
 }
 
 /** Platform owner only (manages every company). */

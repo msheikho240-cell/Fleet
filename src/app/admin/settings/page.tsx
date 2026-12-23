@@ -29,7 +29,7 @@ interface CompanyData {
   billingEnabled: boolean;
 }
 
-type Tab = "company" | "billing" | "api";
+type Tab = "company" | "billing" | "api" | "account";
 
 export default function SettingsPage() {
   const [tab, setTab] = useState<Tab>("company");
@@ -44,7 +44,7 @@ export default function SettingsPage() {
   useEffect(() => {
     const sp = new URLSearchParams(window.location.search);
     const t = sp.get("tab");
-    if (t === "billing" || t === "api" || t === "company") setTab(t);
+    if (t === "billing" || t === "api" || t === "company" || t === "account") setTab(t);
     if (sp.get("paid")) toast("Thanks! Your plan is being activated — it can take a few seconds.");
     load();
   }, [load]);
@@ -66,6 +66,7 @@ export default function SettingsPage() {
             ["company", "Company", ICON.building],
             ["billing", "Plan & billing", ICON.cash],
             ["api", "API & integrations", ICON.key],
+            ["account", "My account", ICON.users],
           ] as [Tab, string, string][]
         ).map(([id, label, icon]) => (
           <button
@@ -83,6 +84,7 @@ export default function SettingsPage() {
       {tab === "company" && <CompanyTab data={data} onSaved={load} />}
       {tab === "billing" && <BillingTab data={data} />}
       {tab === "api" && <ApiTab data={data} />}
+      {tab === "account" && <AccountTab />}
     </div>
   );
 }
@@ -482,5 +484,54 @@ function ApiTab({ data }: { data: CompanyData }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function AccountTab() {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    if (next.length < 8) return setError("Use at least 8 characters");
+    if (next !== again) return setError("The new passwords don't match");
+    setBusy(true);
+    try {
+      await api("/api/auth/me", { method: "PATCH", json: { currentPassword: current, newPassword: next } });
+      toast("Password changed");
+      setCurrent("");
+      setNext("");
+      setAgain("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change the password");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="bg-white rounded-xl border border-slate-200 shadow-card p-5 sm:p-6 max-w-lg space-y-4">
+      <div>
+        <h2 className="font-bold text-slate-900">Change your password</h2>
+        <p className="text-sm text-slate-500">If you were given a temporary password, change it here.</p>
+      </div>
+      <Field label="Current password">
+        <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} className={inputCls} autoComplete="current-password" required />
+      </Field>
+      <Field label="New password" hint="At least 8 characters">
+        <input type="password" value={next} onChange={(e) => setNext(e.target.value)} className={inputCls} autoComplete="new-password" required />
+      </Field>
+      <Field label="New password again">
+        <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} className={inputCls} autoComplete="new-password" required />
+      </Field>
+      {error && <div className="bg-red-50 border border-red-100 text-red-700 p-3 rounded-lg text-sm">{error}</div>}
+      <button type="submit" disabled={busy} className={btnPrimary}>
+        {busy ? "Saving…" : "Change password"}
+      </button>
+    </form>
   );
 }

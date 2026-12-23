@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
 import { companyUsage } from "@/lib/company";
-import { PLANS, planInfo, subscriptionState } from "@/lib/plans";
+import { effectiveLimits, PLANS, planInfo, subscriptionState } from "@/lib/plans";
 import { geocodePostcode, normalisePostcode } from "@/lib/geo";
 import { parsePrefixes } from "@/lib/tracking";
 import { stripeEnabled } from "@/lib/stripe";
@@ -34,7 +34,11 @@ export async function GET(req: NextRequest) {
       hasBilling: !!company.stripeCustomerId,
       createdAt: company.createdAt,
     },
-    plan: planInfo(company.plan),
+    // The plan's details, with any limits the platform owner set for this company
+    plan: (() => {
+      const eff = effectiveLimits(company);
+      return { ...planInfo(company.plan), drivers: eff.drivers, ordersPerMonth: eff.ordersPerMonth, api: eff.api };
+    })(),
     subscription: subscriptionState(company),
     usage,
     plans: Object.values(PLANS),

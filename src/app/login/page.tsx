@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AuthAside from "@/components/ui/AuthAside";
 import { LogoMark } from "@/components/ui/Sidebar";
@@ -13,6 +13,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Sent here because the company was paused or closed: clear the old session and say why
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("paused")) {
+      fetch("/api/auth/me", { method: "DELETE" }).catch(() => {});
+      setError("This account is paused. Please contact support.");
+    }
+  }, []);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
