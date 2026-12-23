@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { formatDay, formatMoney, STATUS_LABELS, statusStyle, trackingUrl } from "@/lib/tracking";
+import { formatDay, formatMoney, paymentMethodLabel, STATUS_LABELS, statusStyle, trackingUrl } from "@/lib/tracking";
 import { localDateKey } from "@/lib/dates";
 import { api, btnDanger, btnPrimary, btnSecondary, ICON, Icon, Spinner, StatusBadge, Stars } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
@@ -33,6 +33,11 @@ interface FullOrder {
   scheduledFor: string | null;
   attempts: number;
   attemptPhoto: string | null;
+  amountToCollect: number | null;
+  amountCollected: number | null;
+  paymentMethod: string | null;
+  paymentCollectedAt: string | null;
+  paymentNote: string | null;
   rating: number | null;
   feedback: string | null;
   createdAt: string;
@@ -160,9 +165,14 @@ export default function OrderDrawer({
                     {order.externalRef && <span className="text-[11px] text-slate-500">Ref {order.externalRef}</span>}
                   </div>
                 </div>
-                <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
-                  <Icon d={ICON.close} />
-                </button>
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <button onClick={() => onEdit(order)} className={`${btnSecondary} !px-3 !py-2`} disabled={busy}>
+                    <Icon d={ICON.pencil} className="w-4 h-4" /> Edit order
+                  </button>
+                  <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close">
+                    <Icon d={ICON.close} />
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -235,6 +245,39 @@ export default function OrderDrawer({
                   </div>
                 </section>
               )}
+
+              {/* Payment on delivery */}
+              {order.amountToCollect ? (
+                <section
+                  className={`rounded-lg border px-4 py-3 text-sm ${
+                    order.paymentCollectedAt
+                      ? order.amountCollected != null && order.amountCollected + 0.005 < order.amountToCollect
+                        ? "bg-red-50/70 border-red-100"
+                        : "bg-brand-50 border-brand-100"
+                      : "bg-signal-100/60 border-signal-300"
+                  }`}
+                >
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="font-semibold text-slate-900">
+                      {order.paymentCollectedAt ? "Payment collected" : "Driver collects on delivery"}
+                    </p>
+                    <p className="font-bold text-slate-900 tabular">{formatMoney(order.amountToCollect)}</p>
+                  </div>
+                  {order.paymentCollectedAt ? (
+                    <p className="text-slate-600 mt-0.5">
+                      {formatMoney(order.amountCollected)} by {paymentMethodLabel(order.paymentMethod).toLowerCase()} ·{" "}
+                      {new Date(order.paymentCollectedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
+                      {order.amountCollected != null && order.amountCollected + 0.005 < order.amountToCollect && (
+                        <span className="block text-red-700 font-semibold">
+                          {formatMoney(order.amountToCollect - order.amountCollected)} short{order.paymentNote ? `: ${order.paymentNote}` : ""}
+                        </span>
+                      )}
+                    </p>
+                  ) : (
+                    <p className="text-slate-600 mt-0.5">Not collected yet. The driver can&apos;t complete the delivery without recording it.</p>
+                  )}
+                </section>
+              ) : null}
 
               {/* Proof */}
               {(order.proofPhoto || order.proofSignature) && (
@@ -381,7 +424,7 @@ export default function OrderDrawer({
                   <Icon d={ICON.link} className="w-4 h-4" /> Open tracking
                 </a>
                 <button onClick={() => onEdit(order)} className={btnSecondary} disabled={busy}>
-                  <Icon d={ICON.cog} className="w-4 h-4" /> Edit details
+                  <Icon d={ICON.pencil} className="w-4 h-4" /> Edit order
                 </button>
                 {order.route && !["DELIVERED", "FAILED", "CANCELLED"].includes(order.status) ? (
                   <button onClick={unassign} className={btnSecondary} disabled={busy}>

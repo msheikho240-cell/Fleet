@@ -92,7 +92,8 @@ const createOrderSchema = z.object({
   notes: z.string().optional(),
   prefix: z.string().optional(),
   externalRef: z.string().max(100).optional(),
-  sellingPrice: z.number().min(0).optional(),
+  /** What the driver collects at the door. 0 or missing = already paid */
+  sellingPrice: z.number().min(0).max(100000).optional(),
   services: z.array(serviceSchema).optional(),
 });
 
@@ -131,6 +132,7 @@ export async function POST(req: NextRequest) {
         weight: data.weight,
         notes: data.notes,
         sellingPrice: data.sellingPrice,
+        amountToCollect: data.sellingPrice && data.sellingPrice > 0 ? data.sellingPrice : null,
         services:
           data.services && data.services.length > 0
             ? { create: data.services.map((s) => ({ name: s.name, price: s.price, notes: s.notes })) }

@@ -190,6 +190,17 @@ model Order {
   deliveredAt      DateTime?
   failureReason    String?
 
+  // Payment on delivery
+  /// Amount the driver must collect at the door (null or 0 = already paid)
+  amountToCollect    Float?
+  /// What the driver actually collected
+  amountCollected    Float?
+  /// CASH | CARD | BANK_TRANSFER
+  paymentMethod      String?
+  paymentCollectedAt DateTime?
+  /// Driver's reason when less than the full amount was collected
+  paymentNote        String?
+
   // Missed deliveries
   /// Earliest day to deliver (set when a driver rebooks a missed delivery)
   scheduledFor DateTime?

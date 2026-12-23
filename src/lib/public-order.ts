@@ -12,6 +12,10 @@ export function publicOrder(
     postcode: string;
     description: string | null;
     sellingPrice: number | null;
+    amountToCollect?: number | null;
+    amountCollected?: number | null;
+    paymentMethod?: string | null;
+    paymentCollectedAt?: Date | null;
     deliverySequence: number | null;
     recipientName: string | null;
     proofPhoto: string | null;
@@ -40,6 +44,14 @@ export function publicOrder(
     postcode: o.postcode,
     description: o.description,
     sellingPrice: o.sellingPrice,
+    payment: o.amountToCollect
+      ? {
+          toCollect: o.amountToCollect,
+          collected: o.amountCollected ?? null,
+          method: o.paymentMethod ?? null,
+          collectedAt: o.paymentCollectedAt ?? null,
+        }
+      : null,
     services: o.services?.map((s) => ({ name: s.name, price: s.price })) || [],
     scheduledDate: o.route?.date ?? null,
     stopNumber: o.deliverySequence,

@@ -37,6 +37,17 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       return NextResponse.json({ error: "Not your order" }, { status: 403 });
     }
 
+    // Finishing a stop has its own checks: proof + payment (/proof) or a reason (/attempt)
+    if (!isAdmin && (status === "DELIVERED" || status === "FAILED")) {
+      return NextResponse.json(
+        { error: status === "DELIVERED" ? "Use Deliver to add photos, signature and payment" : "Use Can't deliver to give a reason" },
+        { status: 400 }
+      );
+    }
+    if (status === "DELIVERED" && order.amountToCollect && order.amountToCollect > 0 && !order.paymentCollectedAt) {
+      return NextResponse.json({ error: "This order has payment to collect. The driver must record it on delivery" }, { status: 400 });
+    }
+
     const updateData: Record<string, unknown> = { status };
     if (status === "DELIVERED") updateData.deliveredAt = new Date();
     if (status === "OUT_FOR_DELIVERY") updateData.outForDeliveryAt = new Date();

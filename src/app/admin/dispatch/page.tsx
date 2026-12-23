@@ -84,6 +84,9 @@ export default function DispatchPage() {
         postcode: o.postcode,
         description: o.description || "",
         sellingPrice: o.sellingPrice ?? "",
+        amountToCollect: o.amountToCollect ?? "",
+        amountCollected: o.amountCollected ?? "",
+        paymentMethod: o.paymentMethod || "",
         services: o.services.map((s) => `${s.name}:${s.price}`).join(";"),
         driver: o.driver?.name || "",
         route: o.route?.name || "",
@@ -210,7 +213,7 @@ export default function DispatchPage() {
                     className="rounded-md border-slate-300 text-brand-600 focus:ring-brand-500"
                   />
                 </th>
-                {["Tracking", "Customer", "Address", "Value", "Services", "Status", "Driver"].map((h) => (
+                {["Tracking", "Customer", "Address", "Value", "Services", "Status", "Driver", ""].map((h) => (
                   <th key={h} className="p-4 text-left font-semibold text-slate-500 text-xs">
                     {h}
                   </th>
@@ -220,13 +223,13 @@ export default function DispatchPage() {
             <tbody>
               {loading && orders.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-16 text-center">
+                  <td colSpan={9} className="p-16 text-center">
                     <Spinner className="w-8 h-8 text-brand-500 mx-auto" />
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-0">
+                  <td colSpan={9} className="p-0">
                     <div className="py-4">
                       <EmptyState
                         icon={ICON.search}
@@ -271,7 +274,16 @@ export default function DispatchPage() {
                         <span className="font-mono text-[11px] text-slate-500">{order.postcode}</span>
                         {order.latitude == null && <span className="ml-1 text-[10px] text-amber-600" title="Postcode not found on the map">⚠</span>}
                       </td>
-                      <td className="p-4 font-semibold text-slate-900 whitespace-nowrap">{value ? formatMoney(value) : <span className="text-slate-300">—</span>}</td>
+                      <td className="p-4 font-semibold text-slate-900 whitespace-nowrap">
+                        {value ? formatMoney(value) : <span className="text-slate-300">—</span>}
+                        {order.amountToCollect ? (
+                          order.paymentCollectedAt ? (
+                            <p className="text-[11px] font-semibold text-brand-700 mt-1">Collected {formatMoney(order.amountCollected)}</p>
+                          ) : (
+                            <p className="w-fit text-[11px] font-bold bg-signal-100 text-signal-700 rounded px-1.5 py-0.5 mt-1">Collect {formatMoney(order.amountToCollect)}</p>
+                          )
+                        ) : null}
+                      </td>
                       <td className="p-4">
                         {order.services.length > 0 ? (
                           <div className="flex flex-wrap gap-1 max-w-[180px]">
@@ -310,6 +322,19 @@ export default function DispatchPage() {
                         ) : (
                           <span className="text-slate-300">—</span>
                         )}
+                      </td>
+                      <td className="p-2 pr-4 text-right">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditing(order);
+                          }}
+                          className="w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-ink"
+                          aria-label={`Edit order ${order.trackingNumber}`}
+                          title="Edit order"
+                        >
+                          <Icon d={ICON.pencil} className="w-4 h-4" />
+                        </button>
                       </td>
                     </tr>
                   );

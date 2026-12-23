@@ -17,7 +17,8 @@ const orderSchema = z.object({
   customerPhone: z.string().trim().max(30).optional(),
   description: z.string().trim().max(500).optional(),
   notes: z.string().trim().max(1000).optional(),
-  sellingPrice: z.number().min(0).optional(),
+  /** What the driver collects at the door; leave out or 0 if the customer already paid */
+  sellingPrice: z.number().min(0).max(100000).optional(),
   weight: z.number().min(0).optional(),
   /** Your own order number — sending the same reference twice returns the existing order */
   reference: z.string().trim().max(100).optional(),
@@ -94,6 +95,7 @@ export async function POST(req: NextRequest) {
         description: item.description || null,
         notes: item.notes || null,
         sellingPrice: item.sellingPrice ?? null,
+        amountToCollect: item.sellingPrice && item.sellingPrice > 0 ? item.sellingPrice : null,
         weight: item.weight ?? null,
         services: item.services?.length ? { create: item.services } : undefined,
       },

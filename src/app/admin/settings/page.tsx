@@ -466,7 +466,7 @@ function ApiTab({ data }: { data: CompanyData }) {
                 <b>customerName, deliveryAddress, postcode</b> — required
               </li>
               <li>customerPhone, customerEmail, description, notes</li>
-              <li>sellingPrice, weight (numbers)</li>
+              <li>sellingPrice: what the driver collects at the door (leave out or 0 if paid); weight</li>
               <li>services: [{`{ name, price }`}]</li>
               <li>reference: your own order number</li>
             </ul>

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
-import { logEvent } from "@/lib/events";
+import { addNote, logEvent } from "@/lib/events";
 import { advanceRoute } from "@/lib/routes";
 import { saveImage, UploadError } from "@/lib/uploads";
-import { isDone } from "@/lib/tracking";
+import { formatMoney, isDone, paymentMethodLabel, PAYMENT_METHODS } from "@/lib/tracking";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 
@@ -17,6 +17,9 @@ const asFile = (v: FormDataEntryValue | null) => (v instanceof File && v.size > 
  *   signature       PNG data URL of the customer's signature
  *   safePlace       where it was left, when nobody was there to sign (replaces the signature)
  *   recipientName   who took it in (optional)
+ *   paymentMethod   CASH | CARD | BANK_TRANSFER — required when the order has money to collect
+ *   amountCollected what the driver took; less than due needs paymentNote
+ *   paymentNote     why less was collected
  */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const auth = await authorize(req, "DRIVER");
@@ -53,6 +56,25 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ error: "Get the customer's signature, or say where you left it" }, { status: 400 });
   }
 
+  // Money at the door: never let a delivery close without recording it
+  const due = order.amountToCollect && order.amountToCollect > 0 && !order.paymentCollectedAt ? order.amountToCollect : 0;
+  let payment: { paymentMethod: string; amountCollected: number; paymentCollectedAt: Date; paymentNote: string | null } | null = null;
+  if (due > 0) {
+    const method = String(form.get("paymentMethod") || "");
+    const amount = parseFloat(String(form.get("amountCollected") ?? ""));
+    const note = String(form.get("paymentNote") || "").trim().slice(0, 300) || null;
+    if (!PAYMENT_METHODS.some((m) => m.id === method)) {
+      return NextResponse.json({ error: `Collect ${formatMoney(due)} and choose how it was paid` }, { status: 400 });
+    }
+    if (!isFinite(amount) || amount < 0 || amount > due * 10) {
+      return NextResponse.json({ error: "Enter the amount you collected" }, { status: 400 });
+    }
+    if (amount + 0.005 < due && !note) {
+      return NextResponse.json({ error: `You collected less than ${formatMoney(due)}. Say why` }, { status: 400 });
+    }
+    payment = { paymentMethod: method, amountCollected: Math.round(amount * 100) / 100, paymentCollectedAt: new Date(), paymentNote: note };
+  }
+
   try {
     const base = `${order.trackingNumber}`;
     const proofPhoto = await saveImage(photo1, "proofs", `${base}-1`);
@@ -79,6 +101,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         proofSignature,
         safePlace: sigData ? null : safePlace,
         recipientName,
+        ...(payment || {}),
         status: "DELIVERED",
         deliveredAt: new Date(),
       },
@@ -90,6 +113,16 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         ? `Left in a safe place: ${safePlace}`
         : "Delivered and signed for";
     await logEvent(order.id, "DELIVERED", note, session.name);
+    if (payment) {
+      const short = payment.amountCollected + 0.005 < due;
+      await addNote(
+        order.id,
+        "DELIVERED",
+        `Collected ${formatMoney(payment.amountCollected)} by ${paymentMethodLabel(payment.paymentMethod).toLowerCase()}` +
+          (short ? ` (${formatMoney(due - payment.amountCollected)} short: ${payment.paymentNote})` : ""),
+        session.name
+      );
+    }
     if (order.routeId) await advanceRoute(order.routeId);
 
     return NextResponse.json({ order: updated });

@@ -66,5 +66,9 @@ export const ROUTE_ORDER_SELECT = {
   deliveredAt: true,
   attempts: true,
   failureReason: true,
+  amountToCollect: true,
+  amountCollected: true,
+  paymentMethod: true,
+  paymentCollectedAt: true,
   services: { select: { name: true, price: true } },
 } satisfies Prisma.OrderSelect;

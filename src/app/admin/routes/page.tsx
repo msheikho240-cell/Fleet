@@ -33,6 +33,10 @@ interface RouteRow {
     sellingPrice: number | null;
     latitude: number | null;
     longitude: number | null;
+    amountToCollect: number | null;
+    amountCollected: number | null;
+    paymentMethod: string | null;
+    paymentCollectedAt: string | null;
     services: { name: string; price: number }[];
   }[];
 }
@@ -154,6 +158,12 @@ export default function RoutesPage() {
             const progress = total ? Math.round(((delivered + failed) / total) * 100) : 0;
             const value = route.orders.reduce((s, o) => s + (o.sellingPrice || 0) + o.services.reduce((a, x) => a + x.price, 0), 0);
             const state = route.completedAt ? "Completed" : route.startedAt ? "On the road" : "Planned";
+            // Money at the door for this route
+            const codOrders = route.orders.filter((o) => o.amountToCollect && o.amountToCollect > 0);
+            const codDue = codOrders.reduce((s, o) => s + (o.amountToCollect || 0), 0);
+            const codIn = codOrders.reduce((s, o) => s + (o.paymentCollectedAt ? o.amountCollected || 0 : 0), 0);
+            const codCash = codOrders.reduce((s, o) => s + (o.paymentCollectedAt && o.paymentMethod === "CASH" ? o.amountCollected || 0 : 0), 0);
+            const codOpen = codOrders.filter((o) => !o.paymentCollectedAt && o.status !== "DELIVERED" && o.status !== "CANCELLED" && o.status !== "FAILED").length;
             return (
               <div key={route.id} className="bg-white rounded-xl border border-slate-200 p-5 sm:p-6 shadow-card">
                 <div className="flex flex-col sm:flex-row justify-between items-start gap-3 mb-4">
@@ -185,6 +195,16 @@ export default function RoutesPage() {
                     </span>
                   </div>
                 </div>
+
+                {codOrders.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm mb-3 px-3 py-2 rounded-lg bg-paper border border-slate-200">
+                    <span>
+                      Payment on delivery: <b className="tabular">{formatMoney(codIn)}</b> of {formatMoney(codDue)} collected
+                    </span>
+                    {codCash > 0 && <span className="text-slate-600">Cash to hand in: <b className="tabular">{formatMoney(codCash)}</b></span>}
+                    {codOpen > 0 && <span className="text-signal-700 font-semibold">{codOpen} still to collect</span>}
+                  </div>
+                )}
 
                 <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden mb-4 flex gap-[2px]">
                   <div className="h-full bg-brand-600" style={{ width: `${(delivered / Math.max(1, total)) * 100}%` }} />

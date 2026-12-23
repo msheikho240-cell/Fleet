@@ -50,7 +50,11 @@ const updateSchema = z.object({
   postcode: z.string().min(3).optional(),
   description: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
-  sellingPrice: z.number().min(0).nullable().optional(),
+  /** What the driver collects at the door; null/0 = already paid */
+  sellingPrice: z.number().min(0).max(100000).nullable().optional(),
+  externalRef: z.string().max(100).nullable().optional(),
+  /** Replaces the order's services */
+  services: z.array(z.object({ name: z.string().trim().min(1).max(60), price: z.number().min(0).default(0) })).max(20).optional(),
   /** Take the order off its route and put it back in the pending pool. */
   unassign: z.boolean().optional(),
   /** Bring a failed or cancelled order back for a new delivery. */
@@ -70,9 +74,16 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     const existing = await prisma.order.findFirst({ where: { id: params.id, companyId } });
     if (!existing) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
-    const { unassign, reopen, scheduledFor, ...fields } = body;
+    const { unassign, reopen, scheduledFor, services, ...fields } = body;
     const data: Record<string, unknown> = { ...fields };
     if (scheduledFor !== undefined) data.scheduledFor = scheduledFor ? parseLocalDate(scheduledFor) : null;
+    if (fields.sellingPrice !== undefined && (fields.sellingPrice ?? null) !== (existing.sellingPrice ?? null)) {
+      if (existing.paymentCollectedAt) {
+        return NextResponse.json({ error: "The driver already collected payment, so the price can't change" }, { status: 400 });
+      }
+      data.amountToCollect = fields.sellingPrice && fields.sellingPrice > 0 ? fields.sellingPrice : null;
+    }
+    if (fields.externalRef !== undefined) data.externalRef = fields.externalRef?.trim() || null;
 
     if (fields.postcode) {
       const pc = normalisePostcode(fields.postcode);
@@ -97,7 +108,15 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     }
     if (reopen) data.cancelledAt = null;
 
-    const order = await prisma.order.update({ where: { id: params.id }, data });
+    const order = await prisma.$transaction(async (tx) => {
+      if (services) {
+        await tx.orderService.deleteMany({ where: { orderId: params.id } });
+        if (services.length) {
+          await tx.orderService.createMany({ data: services.map((s) => ({ orderId: params.id, name: s.name, price: s.price })) });
+        }
+      }
+      return tx.order.update({ where: { id: params.id }, data });
+    });
     if (reopen) await logEvent(order.id, "PENDING", "We're arranging a new delivery for you", auth.session.name);
     else if (unassign) await logEvent(order.id, "PENDING", "Removed from route", auth.session.name);
 

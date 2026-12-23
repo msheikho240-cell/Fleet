@@ -76,6 +76,21 @@ export const AVAILABLE_SERVICES = [
   "Room of Choice Delivery",
 ];
 
+/** How the driver took payment at the door. */
+export const PAYMENT_METHODS = [
+  { id: "CASH", label: "Cash" },
+  { id: "CARD", label: "Card" },
+  { id: "BANK_TRANSFER", label: "Bank transfer" },
+] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]["id"];
+export const paymentMethodLabel = (m: string | null | undefined) =>
+  PAYMENT_METHODS.find((p) => p.id === m)?.label || m || "";
+
+/** Money still to take at the door (0 when nothing is due or it has been collected). */
+export function dueAtDoor(o: { amountToCollect?: number | null; paymentCollectedAt?: string | Date | null }): number {
+  return o.amountToCollect && o.amountToCollect > 0 && !o.paymentCollectedAt ? o.amountToCollect : 0;
+}
+
 /** What happens to a stop the driver couldn't deliver. */
 export type AttemptOutcome = "RETRY_TODAY" | "RESCHEDULE" | "RETURN" | "CANCEL";
 

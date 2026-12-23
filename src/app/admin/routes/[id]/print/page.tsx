@@ -26,6 +26,7 @@ interface Data {
       notes: string | null;
       deliverySequence: number | null;
       sellingPrice: number | null;
+      amountToCollect: number | null;
       services: { name: string; price: number }[];
     }[];
   };
@@ -48,6 +49,8 @@ export default function PrintManifest({ params }: { params: { id: string } }) {
   if (!data) return <PageLoader />;
   const { route } = data;
   const services = route.orders.reduce((s, o) => s + o.services.length, 0);
+  const cod = route.orders.filter((o) => o.amountToCollect && o.amountToCollect > 0);
+  const codTotal = cod.reduce((s, o) => s + (o.amountToCollect || 0), 0);
 
   return (
     <div className="bg-white min-h-screen p-6 sm:p-10 max-w-4xl mx-auto text-slate-900">
@@ -79,6 +82,12 @@ export default function PrintManifest({ params }: { params: { id: string } }) {
           </p>
           <p>
             {route.orders.length} stops · {services} services
+            {cod.length > 0 && (
+              <>
+                {" "}
+                · <b>Collect {formatMoney(codTotal)} from {cod.length} customer{cod.length === 1 ? "" : "s"}</b>
+              </>
+            )}
             {route.distanceKm != null && ` · ${kmToMiles(route.distanceKm).toFixed(0)} mi`}
             {route.estimatedMinutes != null && ` · ~${formatDuration(route.estimatedMinutes)}`}
           </p>
@@ -100,6 +109,9 @@ export default function PrintManifest({ params }: { params: { id: string } }) {
               {o.description && <p className="mt-1">📦 {o.description}</p>}
               {o.services.length > 0 && <p className="mt-1 font-semibold">🔧 {o.services.map((s) => s.name).join(", ")}</p>}
               {o.notes && <p className="mt-1 italic">Note: {o.notes}</p>}
+              {o.amountToCollect ? (
+                <p className="mt-1 inline-block border-2 border-black px-2 py-0.5 font-bold">COLLECT {formatMoney(o.amountToCollect)}</p>
+              ) : null}
               <p className="text-xs text-slate-500 mt-1">
                 {o.sellingPrice != null ? `Value ${formatMoney(o.sellingPrice)} · ` : ""}
                 {STATUS_LABELS[o.status]}

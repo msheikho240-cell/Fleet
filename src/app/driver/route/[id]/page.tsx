@@ -6,11 +6,15 @@ import { useRouter } from "next/navigation";
 import {
   ATTEMPT_OUTCOMES,
   CANT_DELIVER_OPTIONS,
+  dueAtDoor,
   formatDay,
   formatMoney,
+  paymentMethodLabel,
+  PAYMENT_METHODS,
   trackingUrl,
   type AttemptOutcome,
 } from "@/lib/tracking";
+import CollectBanner from "@/components/driver/CollectBanner";
 import { localDateKey } from "@/lib/dates";
 import { api, ICON, Icon, PageLoader, Spinner, StatusBadge } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
@@ -36,6 +40,11 @@ interface Order {
   proofPhoto: string | null;
   proofPhoto2: string | null;
   safePlace: string | null;
+  amountToCollect: number | null;
+  amountCollected: number | null;
+  paymentMethod: string | null;
+  paymentCollectedAt: string | null;
+  paymentNote: string | null;
   proofSignature: string | null;
   recipientName: string | null;
   failureReason: string | null;
@@ -81,6 +90,9 @@ export default function StopPage({ params }: { params: { id: string } }) {
   const [photos, setPhotos] = useState<(File | null)[]>([null, null]);
   const [photoUrls, setPhotoUrls] = useState<(string | null)[]>([null, null]);
   const [noSigner, setNoSigner] = useState(false);
+  const [payMethod, setPayMethod] = useState<string | null>(null);
+  const [payAmount, setPayAmount] = useState("");
+  const [payNote, setPayNote] = useState("");
   const [safePlace, setSafePlace] = useState("");
   const [recipient, setRecipient] = useState("");
   const [hasSignature, setHasSignature] = useState(false);
@@ -109,6 +121,11 @@ export default function StopPage({ params }: { params: { id: string } }) {
   useEffect(() => {
     if (result) resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [result]);
+  // Pre-fill the amount the driver should take
+  const dueForForm = order ? dueAtDoor(order) : 0;
+  useEffect(() => {
+    if (dueForForm > 0) setPayAmount((v) => v || dueForForm.toFixed(2));
+  }, [dueForForm]);
   const photoUrlsRef = useRef<(string | null)[]>([null, null]);
   photoUrlsRef.current = photoUrls;
   useEffect(() => () => photoUrlsRef.current.forEach((u) => u && URL.revokeObjectURL(u)), []);
@@ -161,9 +178,14 @@ export default function StopPage({ params }: { params: { id: string } }) {
 
   const photosDone = photos.every(Boolean);
   const signedOff = noSigner ? safePlace.trim().length > 1 : hasSignature;
+  const due = dueAtDoor(order);
+  const paidAmount = parseFloat(payAmount);
+  const payShort = due > 0 && isFinite(paidAmount) && paidAmount + 0.005 < due;
+  const paymentOk = due === 0 || (!!payMethod && isFinite(paidAmount) && paidAmount >= 0 && (!payShort || payNote.trim().length > 2));
 
   const complete = async () => {
     const signature = noSigner ? null : sig.current?.toDataURL() || null;
+    if (!paymentOk) return toast(`Collect ${formatMoney(due)} and choose how it was paid`, "error");
     if (!photosDone) return toast("Take both delivery photos", "error");
     if (!signature && !(noSigner && safePlace.trim())) {
       return toast(noSigner ? "Say where you left it" : "Get the customer's signature", "error");
@@ -180,6 +202,11 @@ export default function StopPage({ params }: { params: { id: string } }) {
       if (signature) fd.append("signature", signature);
       if (noSigner) fd.append("safePlace", safePlace.trim());
       if (recipient.trim()) fd.append("recipientName", recipient.trim());
+      if (due > 0 && payMethod) {
+        fd.append("paymentMethod", payMethod);
+        fd.append("amountCollected", String(paidAmount));
+        if (payShort) fd.append("paymentNote", payNote.trim());
+      }
       await api(`/api/orders/${id}/proof`, { method: "POST", body: fd });
       toast("Delivered ✓");
       goNext();
@@ -292,6 +319,7 @@ export default function StopPage({ params }: { params: { id: string } }) {
             <br />
             <b>{order.postcode}</b>
           </p>
+          {!["FAILED", "CANCELLED"].includes(order.status) && <CollectBanner {...order} className="mt-3" />}
           {order.description && <p className="text-slate-600 mt-3">📦 {order.description}</p>}
           {order.services.length > 0 && (
             <div className="mt-3 space-y-1.5">
@@ -431,6 +459,55 @@ export default function StopPage({ params }: { params: { id: string } }) {
             </button>
           </div>
 
+          {due > 0 && (
+            <div className="rounded-xl border-2 border-signal-400 bg-signal-100/60 p-4">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="font-bold text-ink">Collect payment</p>
+                <p className="text-2xl font-extrabold font-wide tabular text-ink">{formatMoney(due)}</p>
+              </div>
+              <p className="text-sm font-semibold text-slate-700 mt-3 mb-2">How did they pay?</p>
+              <div className="grid grid-cols-3 gap-2">
+                {PAYMENT_METHODS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setPayMethod(m.id)}
+                    className={`py-3 rounded-lg border-2 text-sm font-bold ${payMethod === m.id ? "border-ink bg-ink text-white" : "border-slate-300 bg-white text-slate-700"}`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center justify-between gap-3 mt-3 text-sm font-semibold text-slate-700">
+                Amount received
+                <span className="flex items-center gap-1">
+                  <span className="text-slate-500">£</span>
+                  <input
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    inputMode="decimal"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    className="w-28 px-3 py-2 border border-slate-300 rounded-lg text-base text-right tabular bg-white"
+                  />
+                </span>
+              </label>
+              {payShort && (
+                <div className="mt-3">
+                  <p className="text-sm font-bold text-red-700">{formatMoney(due - paidAmount)} short. Tell the office why</p>
+                  <input
+                    value={payNote}
+                    onChange={(e) => setPayNote(e.target.value)}
+                    maxLength={300}
+                    placeholder="e.g. Customer will pay the rest by bank transfer tonight"
+                    className="w-full mt-1.5 px-3 py-2.5 bg-white border border-red-300 rounded-lg text-sm outline-none focus:ring-2 focus:ring-red-300"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <div>
             <div className="flex items-baseline justify-between mb-2">
               <p className="text-sm font-semibold text-slate-700">1. Two delivery photos</p>
@@ -503,11 +580,11 @@ export default function StopPage({ params }: { params: { id: string } }) {
 
           <button
             onClick={complete}
-            disabled={busy || !photosDone || !signedOff}
+            disabled={busy || !paymentOk || !photosDone || !signedOff}
             className="w-full py-4 rounded-xl bg-brand-700 text-white font-bold text-base disabled:opacity-40 flex items-center justify-center gap-2"
           >
             {busy && <Spinner className="w-5 h-5 text-white" />}
-            {busy ? "Uploading…" : !photosDone ? `Take ${2 - photos.filter(Boolean).length} more photo${photos.filter(Boolean).length === 1 ? "" : "s"}` : !signedOff ? (noSigner ? "Say where you left it" : "Get the signature") : "Complete delivery"}
+            {busy ? "Uploading…" : !paymentOk ? (payMethod ? "Say why it's short" : `Collect ${formatMoney(due)} first`) : !photosDone ? `Take ${2 - photos.filter(Boolean).length} more photo${photos.filter(Boolean).length === 1 ? "" : "s"}` : !signedOff ? (noSigner ? "Say where you left it" : "Get the signature") : "Complete delivery"}
           </button>
         </div>
       )}
@@ -697,6 +774,12 @@ export default function StopPage({ params }: { params: { id: string } }) {
             <>
               <p className="font-bold text-brand-800">Delivered{order.recipientName ? ` — received by ${order.recipientName}` : ""}</p>
               {order.safePlace && <p className="text-sm text-slate-600">Left in a safe place: {order.safePlace}</p>}
+              {order.paymentCollectedAt && order.amountCollected != null && (
+                <p className="text-sm font-semibold text-brand-800">
+                  Collected {formatMoney(order.amountCollected)} by {paymentMethodLabel(order.paymentMethod).toLowerCase()}
+                  {order.paymentNote ? ` · ${order.paymentNote}` : ""}
+                </p>
+              )}
               <div className="grid grid-cols-3 gap-2">
                 {[order.proofPhoto, order.proofPhoto2].filter(Boolean).map((src, i) => (
                   // eslint-disable-next-line @next/next/no-img-element

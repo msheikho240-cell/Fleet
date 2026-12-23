@@ -13,7 +13,8 @@ interface ImportResult {
 }
 
 const SAMPLE = `customerName,deliveryAddress,postcode,description,customerPhone,sellingPrice,services,reference
-John Smith,"14 High Street, Aylesbury",HP20 1SQ,3-seater sofa bed,07700900123,649,Assembly:35;Removal of Old Item:25,WEB-1001`;
+John Smith,"14 High Street, Aylesbury",HP20 1SQ,3-seater sofa bed,07700900123,,Assembly:35;Removal of Old Item:25,WEB-1001
+Sarah Jones,"22 Buckingham Road, Bicester",OX26 6BT,Coffee table,07700900456,189,,WEB-1002`;
 
 export default function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const [csv, setCsv] = useState("");
@@ -78,7 +79,7 @@ export default function ImportModal({ onClose, onDone }: { onClose: () => void; 
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 mb-4">
         <span>
-          Required: <b>customerName, deliveryAddress, postcode</b>. Optional: description, customerPhone, customerEmail, sellingPrice, services
+          Required: <b>customerName, deliveryAddress, postcode</b>. Optional: description, customerPhone, customerEmail, sellingPrice (the driver collects this at the door; leave empty or 0 if paid), services
           (<code className="bg-slate-100 px-1 rounded">Fitting:30;Assembly:20</code>), notes, reference.
         </span>
         <button type="button" onClick={downloadTemplate} className="text-brand-600 font-semibold hover:underline">

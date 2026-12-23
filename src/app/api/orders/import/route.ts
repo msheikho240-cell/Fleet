@@ -16,7 +16,8 @@ const ALIASES: Record<string, string[]> = {
   description: ["description", "item", "items", "product", "products"],
   customerEmail: ["customeremail", "email"],
   customerPhone: ["customerphone", "phone", "mobile", "telephone", "tel"],
-  sellingPrice: ["sellingprice", "price", "amount", "total", "value"],
+  // What the driver collects at the door (empty or 0 = already paid)
+  sellingPrice: ["sellingprice", "amounttocollect", "collect", "tocollect", "cod", "cashondelivery", "payondelivery", "balancedue"],
   notes: ["notes", "note", "comment", "comments", "instructions"],
   services: ["services", "service", "extras"],
   trackingNumber: ["trackingnumber", "tracking"],
@@ -43,7 +44,8 @@ function money(v: string): number | null {
 /**
  * POST /api/orders/import
  * Bulk import orders. Expected JSON body: { orders: [ { customerName, deliveryAddress, postcode, ... } ] }
- * Optional columns: sellingPrice, services ("Fitting:30;Assembly:20"), notes, customerEmail, customerPhone.
+ * Optional columns: sellingPrice (what the driver collects at the door; empty or 0 = paid),
+ * services ("Fitting:30;Assembly:20"), notes, customerEmail, customerPhone.
  */
 export async function POST(req: NextRequest) {
   const auth = await authorize(req, "ADMIN");
@@ -114,6 +116,7 @@ export async function POST(req: NextRequest) {
           notes: pick(row, "notes") || null,
           weight: isNaN(weight) ? null : weight,
           sellingPrice: money(pick(row, "sellingPrice")),
+          amountToCollect: (money(pick(row, "sellingPrice")) ?? 0) > 0 ? money(pick(row, "sellingPrice")) : null,
           services: services.length ? { create: services } : undefined,
         },
         select: { id: true },

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { localDateKey } from "@/lib/dates";
-import { DONE_STATUSES, STATUS_LABELS, statusStyle } from "@/lib/tracking";
+import { DONE_STATUSES, dueAtDoor, formatMoney, STATUS_LABELS, statusStyle } from "@/lib/tracking";
+import CollectBanner from "@/components/driver/CollectBanner";
 import { api, btnSuccess, EmptyState, ICON, Icon, PageLoader, Spinner, StatusBadge } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import { LocationChip, useLocationSharing } from "@/components/driver/useLocationSharing";
@@ -31,6 +32,10 @@ interface Stop {
   longitude: number | null;
   attempts: number;
   failureReason: string | null;
+  amountToCollect: number | null;
+  amountCollected: number | null;
+  paymentMethod: string | null;
+  paymentCollectedAt: string | null;
   services: { name: string; price: number }[];
 }
 
@@ -75,6 +80,18 @@ export default function DriverDashboard() {
   const progress = total ? Math.round((done / total) * 100) : 0;
   const next = stops.find((o) => o.status === "OUT_FOR_DELIVERY") || stops.find((o) => !DONE.includes(o.status));
   const remaining = stops.filter((o) => !DONE.includes(o.status));
+  // Money: what's still to take at the door today, and what's already in the van
+  const toCollect = remaining.reduce((sum, o) => sum + dueAtDoor(o), 0);
+  const toCollectStops = remaining.filter((o) => dueAtDoor(o) > 0).length;
+  const collected = stops.reduce(
+    (acc, o) => {
+      if (!o.paymentCollectedAt || !o.amountCollected) return acc;
+      acc.total += o.amountCollected;
+      if (o.paymentMethod === "CASH") acc.cash += o.amountCollected;
+      return acc;
+    },
+    { total: 0, cash: 0 }
+  );
 
   // Remaining drive along the roads: from the van (or depot) through every stop still to do
   const todoPoints = useMemo(() => {
@@ -165,6 +182,22 @@ export default function DriverDashboard() {
             <div className="h-2.5 bg-white/15 rounded-full overflow-hidden">
               <div className="h-full bg-signal-400 rounded-full transition-all duration-700" style={{ width: `${progress}%` }} />
             </div>
+            {(toCollect > 0 || collected.total > 0) && (
+              <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-white/10 text-sm">
+                <div>
+                  <p className="text-slate-300">Still to collect</p>
+                  <p className={`text-xl font-extrabold tabular ${toCollect > 0 ? "text-signal-400" : "text-white"}`}>{formatMoney(toCollect)}</p>
+                  <p className="text-xs text-slate-400">
+                    {toCollectStops} stop{toCollectStops === 1 ? "" : "s"}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-slate-300">Collected today</p>
+                  <p className="text-xl font-extrabold tabular">{formatMoney(collected.total)}</p>
+                  <p className="text-xs text-slate-400">{formatMoney(collected.cash)} cash to hand in</p>
+                </div>
+              </div>
+            )}
           </div>
 
           {notStarted.map((r) => (
@@ -185,6 +218,7 @@ export default function DriverDashboard() {
               <p className="text-slate-600">
                 {next.deliveryAddress}, <b>{next.postcode}</b>
               </p>
+              <CollectBanner {...next} className="mt-3" />
               {next.description && <p className="text-sm text-slate-500 mt-1">📦 {next.description}</p>}
               {next.services.length > 0 && (
                 <div className="flex flex-wrap gap-1.5 mt-2">
@@ -308,6 +342,12 @@ export default function DriverDashboard() {
                             {o.deliveryAddress}, {o.postcode}
                           </p>
                           {o.services.length > 0 && <p className="text-[11px] text-violet-700 font-semibold mt-0.5">🔧 {o.services.map((s) => s.name).join(", ")}</p>}
+                          {dueAtDoor(o) > 0 && !finished && (
+                            <p className="inline-block text-[11px] font-bold bg-signal-400 text-ink rounded px-1.5 py-0.5 mt-1">Collect {formatMoney(dueAtDoor(o))}</p>
+                          )}
+                          {o.paymentCollectedAt && o.amountCollected != null && (
+                            <p className="text-[11px] text-brand-700 font-semibold mt-0.5">Collected {formatMoney(o.amountCollected)}</p>
+                          )}
                           {o.attempts > 0 && !finished && (
                             <p className="text-[11px] text-red-600 font-semibold mt-0.5">Try again · {o.failureReason || "missed earlier"}</p>
                           )}

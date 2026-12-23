@@ -36,7 +36,15 @@ export default function OrderFormModal({
     externalRef: order?.externalRef || "",
     prefix: prefixes[0] || "DXP",
   });
-  const [services, setServices] = useState<ServiceRow[]>([]);
+  // Once the driver has taken the money, the price is history
+  const paymentLocked = !!order?.paymentCollectedAt;
+  const [services, setServices] = useState<ServiceRow[]>(
+    (order?.services || []).map((s) => ({
+      name: s.name,
+      custom: !(AVAILABLE_SERVICES as readonly string[]).includes(s.name),
+      price: s.price ? String(s.price) : "",
+    }))
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -61,7 +69,11 @@ export default function OrderFormModal({
       customerEmail: form.customerEmail.trim() || (editing ? null : undefined),
       customerPhone: form.customerPhone.trim() || (editing ? null : undefined),
       notes: form.notes.trim() || (editing ? null : undefined),
-      sellingPrice: form.sellingPrice ? parseFloat(form.sellingPrice) : editing ? null : undefined,
+      ...(paymentLocked ? {} : { sellingPrice: form.sellingPrice ? parseFloat(form.sellingPrice) : editing ? null : undefined }),
+      externalRef: form.externalRef.trim() || (editing ? null : undefined),
+      services: services
+        .filter((s) => s.name.trim())
+        .map((s) => ({ name: s.name.trim(), price: parseFloat(s.price) || 0 })),
     };
 
     try {
@@ -69,14 +81,7 @@ export default function OrderFormModal({
         await api(`/api/orders/${order!.id}`, { method: "PATCH", json: base });
         toast("Order updated");
       } else {
-        const payload = {
-          ...base,
-          prefix: form.prefix,
-          externalRef: form.externalRef.trim() || undefined,
-          services: services
-            .filter((s) => s.name.trim())
-            .map((s) => ({ name: s.name.trim(), price: parseFloat(s.price) || 0 })),
-        };
+        const payload = { ...base, prefix: form.prefix };
         const res = await api<{ order: { trackingNumber: string }; located: boolean }>("/api/orders", { method: "POST", json: payload });
         toast(`Order ${res.order.trackingNumber} created${res.located ? "" : " — postcode not found on the map"}`, res.located ? "success" : "info");
       }
@@ -106,9 +111,27 @@ export default function OrderFormModal({
           <Field label="Postcode *">
             <input value={form.postcode} onChange={set("postcode")} className={`${inputCls} uppercase placeholder:normal-case`} required placeholder="HP18 9QQ" />
           </Field>
-          <Field label="Selling price (£)">
-            <input value={form.sellingPrice} onChange={set("sellingPrice")} type="number" step="0.01" min="0" className={inputCls} placeholder="0.00" />
-          </Field>
+          <div>
+            <Field label="Selling price (£)">
+              <input
+                value={form.sellingPrice}
+                onChange={set("sellingPrice")}
+                type="number"
+                step="0.01"
+                min="0"
+                className={inputCls}
+                placeholder="0.00"
+                disabled={paymentLocked}
+              />
+            </Field>
+            {paymentLocked ? (
+              <p className="text-[11px] font-semibold text-brand-700 mt-1">The driver already collected this. It can&apos;t change.</p>
+            ) : parseFloat(form.sellingPrice) > 0 ? (
+              <p className="text-[11px] font-bold text-signal-700 mt-1">Driver collects £{parseFloat(form.sellingPrice).toFixed(2)} at the door</p>
+            ) : (
+              <p className="text-[11px] text-slate-500 mt-1">Paid. The driver collects nothing (leave 0 or empty)</p>
+            )}
+          </div>
           <Field label="Phone">
             <input value={form.customerPhone} onChange={set("customerPhone")} type="tel" className={inputCls} placeholder="07…" />
           </Field>
@@ -125,11 +148,11 @@ export default function OrderFormModal({
               <textarea value={form.notes} onChange={set("notes")} rows={2} className={inputCls} placeholder="Access, parking, call before arrival…" />
             </Field>
           </div>
+          <Field label="Your order number" hint="Optional — from your shop or invoice">
+            <input value={form.externalRef} onChange={set("externalRef")} className={inputCls} />
+          </Field>
           {!editing && (
             <>
-              <Field label="Your order number" hint="Optional — from your shop or invoice">
-                <input value={form.externalRef} onChange={set("externalRef")} className={inputCls} />
-              </Field>
               {prefixes.length > 1 && (
                 <Field label="Tracking prefix">
                   <select value={form.prefix} onChange={set("prefix")} className={inputCls}>
@@ -145,7 +168,7 @@ export default function OrderFormModal({
           )}
         </div>
 
-        {!editing && (
+        {(
           <div className="mt-6 border-t border-slate-100 pt-5">
             <div className="flex justify-between items-center mb-3">
               <h3 className="text-sm font-bold text-slate-800">

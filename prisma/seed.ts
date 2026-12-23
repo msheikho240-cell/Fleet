@@ -22,7 +22,7 @@ async function main() {
     create: {
       name: companyName,
       slug: "dxp-courier",
-      trackingPrefixes: "DXP,FH",
+      trackingPrefixes: "JO,DXP,FH",
       depotPostcode,
       plan: "BUSINESS",
       status: "ACTIVE",
@@ -91,20 +91,25 @@ async function main() {
 
   // 5. Sample orders (only the ones that don't exist yet)
   const sampleOrders = [
-    { customerName: "John Smith", deliveryAddress: "14 High Street, Aylesbury", postcode: "HP20 1SQ", description: "3-seater sofa bed", trackingNumber: "DXP-10000001", sellingPrice: 649, services: [{ name: "Room of Choice Delivery", price: 0 }] },
-    { customerName: "Sarah Jones", deliveryAddress: "22 Buckingham Road, Bicester", postcode: "OX26 6BT", description: "Coffee table", trackingNumber: "DXP-10000002", sellingPrice: 189 },
-    { customerName: "Michael Brown", deliveryAddress: "7 Church Lane, Thame", postcode: "OX9 3AJ", description: "Wardrobe set", trackingNumber: "DXP-10000003", sellingPrice: 899, services: [{ name: "Assembly", price: 45 }] },
-    { customerName: "Emma Wilson", deliveryAddress: "31 Station Road, Haddenham", postcode: "HP17 8AN", description: "Dining table + 4 chairs", trackingNumber: "DXP-10000004", sellingPrice: 549, services: [{ name: "Assembly", price: 35 }, { name: "Removal of Old Item", price: 25 }] },
-    { customerName: "David Taylor", deliveryAddress: "5 Mill End, Long Crendon", postcode: "HP18 9BG", description: "King size bed frame", trackingNumber: "DXP-10000005", sellingPrice: 479, services: [{ name: "Fitting", price: 40 }] },
+    { customerName: "John Smith", deliveryAddress: "14 High Street, Aylesbury", postcode: "HP20 1SQ", description: "3-seater sofa bed", trackingNumber: "JO-10000001", sellingPrice: 649, services: [{ name: "Room of Choice Delivery", price: 0 }] },
+    { customerName: "Sarah Jones", deliveryAddress: "22 Buckingham Road, Bicester", postcode: "OX26 6BT", description: "Coffee table", trackingNumber: "JO-10000002", sellingPrice: 189 },
+    { customerName: "Michael Brown", deliveryAddress: "7 Church Lane, Thame", postcode: "OX9 3AJ", description: "Wardrobe set", trackingNumber: "JO-10000003", sellingPrice: 899, services: [{ name: "Assembly", price: 45 }] },
+    { customerName: "Emma Wilson", deliveryAddress: "31 Station Road, Haddenham", postcode: "HP17 8AN", description: "Dining table + 4 chairs", trackingNumber: "JO-10000004", sellingPrice: 549, services: [{ name: "Assembly", price: 35 }, { name: "Removal of Old Item", price: 25 }] },
+    { customerName: "David Taylor", deliveryAddress: "5 Mill End, Long Crendon", postcode: "HP18 9BG", description: "King size bed frame", trackingNumber: "JO-10000005", sellingPrice: 479, services: [{ name: "Fitting", price: 40 }] },
   ];
 
   let created = 0;
   for (const { services, ...o } of sampleOrders) {
-    const exists = await prisma.order.findUnique({ where: { trackingNumber: o.trackingNumber } });
+    // Older installs used DXP- for the same demo orders
+    const exists = await prisma.order.findFirst({
+      where: { trackingNumber: { in: [o.trackingNumber, o.trackingNumber.replace(/^JO-/, "DXP-")] } },
+    });
     if (exists) continue;
     await prisma.order.create({
       data: {
         ...o,
+        // Selling price is what the driver collects at the door
+        amountToCollect: o.sellingPrice > 0 ? o.sellingPrice : null,
         companyId: company.id,
         services: services?.length ? { create: services } : undefined,
         events: { create: { status: "PENDING", note: "Order received" } },

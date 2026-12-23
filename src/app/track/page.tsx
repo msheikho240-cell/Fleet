@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { formatTime, timeAgo } from "@/lib/dates";
+import { formatMoney } from "@/lib/tracking";
 import { ICON, Icon, Spinner, Stars } from "@/components/ui/kit";
 import type { MapLine, MapMarker } from "@/components/map/LiveMap";
 
@@ -25,6 +26,9 @@ interface TrackResult {
     proofPhoto: string | null;
     proofPhoto2: string | null;
     safePlace: string | null;
+    amountToCollect: number | null;
+    amountCollected: number | null;
+    paymentCollectedAt: string | null;
     proofSignature: string | null;
     recipientName: string | null;
     deliveredAt: string | null;
@@ -348,6 +352,17 @@ function TrackInner() {
                 )}
               </div>
             </div>
+
+            {/* Money due at the door */}
+            {result.order.amountToCollect && !result.order.paymentCollectedAt && !["DELIVERED", "FAILED", "CANCELLED"].includes(result.order.status) ? (
+              <div className="bg-signal-100 border border-signal-300 rounded-xl px-5 py-4 flex items-center justify-between gap-4">
+                <div>
+                  <p className="font-bold text-ink">To pay on delivery</p>
+                  <p className="text-sm text-slate-700">Please have it ready for the driver: cash, card or bank transfer.</p>
+                </div>
+                <p className="text-2xl font-extrabold font-wide tabular text-ink">{formatMoney(result.order.amountToCollect)}</p>
+              </div>
+            ) : null}
 
             {/* Progress steps */}
             {!["FAILED", "CANCELLED"].includes(result.order.status) && (

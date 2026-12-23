@@ -29,6 +29,10 @@ export interface Order {
   failureReason: string | null;
   scheduledFor: string | null;
   attempts: number;
+  amountToCollect: number | null;
+  amountCollected: number | null;
+  paymentMethod: string | null;
+  paymentCollectedAt: string | null;
   rating: number | null;
   createdAt: string;
 }
@@ -50,5 +54,5 @@ export interface Vehicle {
 /** The fields the edit form needs. */
 export type EditableOrder = Pick<
   Order,
-  "id" | "trackingNumber" | "customerName" | "deliveryAddress" | "postcode" | "description" | "customerEmail" | "customerPhone" | "sellingPrice" | "notes" | "externalRef"
->;
+  "id" | "trackingNumber" | "customerName" | "deliveryAddress" | "postcode" | "description" | "customerEmail" | "customerPhone" | "sellingPrice" | "notes" | "externalRef" | "amountToCollect" | "paymentCollectedAt"
+> & { services?: { name: string; price: number }[] };
