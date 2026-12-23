@@ -77,8 +77,9 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     const existing = await prisma.order.findFirst({ where: { id: params.id, companyId } });
     if (!existing) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
-    const { unassign, reopen, scheduledFor, ...fields } = body;
-    const services = body.services?.map((s) => ({ ...s, name: normaliseServiceName(s.name) }));
+    // services are saved separately below (they're their own table), never as an order column
+    const { unassign, reopen, scheduledFor, services: rawServices, ...fields } = body;
+    const services = rawServices?.map((s) => ({ ...s, name: normaliseServiceName(s.name) }));
     const data: Record<string, unknown> = { ...fields };
     if (scheduledFor !== undefined) data.scheduledFor = scheduledFor ? parseLocalDate(scheduledFor) : null;
     // Item price + service fees = what the driver collects
