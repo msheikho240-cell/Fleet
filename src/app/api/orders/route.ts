@@ -8,6 +8,7 @@ import { logEvent } from "@/lib/events";
 import { checkOrderAllowance, companyPrefixes, uniqueTrackingNumber } from "@/lib/company";
 import { dayRange } from "@/lib/dates";
 import { duplicateMessage, findDuplicate } from "@/lib/duplicates";
+import { collectAmount, normaliseServiceName } from "@/lib/tracking";
 import { z } from "zod";
 
 // GET /api/orders — list orders (admin & driver)
@@ -138,6 +139,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const data = createOrderSchema.parse(body);
+    data.services = data.services?.map((s) => ({ ...s, name: normaliseServiceName(s.name) }));
 
     const blocked = await checkOrderAllowance(companyId);
     if (blocked) return blocked;
@@ -173,7 +175,8 @@ export async function POST(req: NextRequest) {
         weight: data.weight,
         notes: data.notes,
         sellingPrice: data.sellingPrice,
-        amountToCollect: data.sellingPrice && data.sellingPrice > 0 ? data.sellingPrice : null,
+        // Item price + service fees = what the driver collects
+        amountToCollect: collectAmount(data.sellingPrice, data.services),
         services:
           data.services && data.services.length > 0
             ? { create: data.services.map((s) => ({ name: s.name, price: s.price, notes: s.notes })) }

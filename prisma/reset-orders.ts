@@ -7,7 +7,8 @@ const prisma = new PrismaClient();
  * - every order goes back to Pending, off any route, with test proof, payments, attempts and notes cleared
  * - the routes that are left empty are removed
  * - tracking numbers move to the JO- prefix (same digits where free); DXP and FH stay accepted
- * - selling price = what the driver collects: orders with a selling price collect it, 0/empty = paid
+ * - "Assembly" and "Fitting" services are merged into "Assembly / Fitting"
+ * - the driver collects selling price + service fees (0 = paid)
  *
  * Run:  npx tsx prisma/reset-orders.ts
  */
@@ -25,7 +26,14 @@ async function main() {
 
   const orders = await prisma.order.findMany({
     where: { companyId: company.id },
-    select: { id: true, trackingNumber: true, customerName: true, description: true, sellingPrice: true },
+    select: {
+      id: true,
+      trackingNumber: true,
+      customerName: true,
+      description: true,
+      sellingPrice: true,
+      services: { select: { id: true, name: true, price: true } },
+    },
     orderBy: { createdAt: "asc" },
   });
 
@@ -80,16 +88,24 @@ async function main() {
     await prisma.orderEvent.create({ data: { orderId: o.id, status: "PENDING", note: "Order received" } });
   }
 
-  // 4. Selling price is what the driver collects at the door
+  // 4. "Assembly" and "Fitting" are one service now
+  const merged = await prisma.orderService.updateMany({
+    where: { order: { companyId: company.id }, name: { in: ["Assembly", "Fitting", "assembly", "fitting"] } },
+    data: { name: "Assembly / Fitting" },
+  });
+  if (merged.count) console.log(`${merged.count} Assembly/Fitting services merged into "Assembly / Fitting"`);
+
+  // 5. Item price + service fees is what the driver collects at the door
   let toCollect = 0;
   for (const o of orders) {
-    const amount = o.sellingPrice && o.sellingPrice > 0 ? o.sellingPrice : null;
+    const total = (o.sellingPrice || 0) + o.services.reduce((t, s) => t + (s.price || 0), 0);
+    const amount = total > 0 ? Math.round(total * 100) / 100 : null;
     await prisma.order.update({ where: { id: o.id }, data: { amountToCollect: amount } });
     if (amount) toCollect++;
   }
-  console.log(`${toCollect} orders collect their selling price on delivery, ${orders.length - toCollect} are paid`);
+  console.log(`${toCollect} orders collect item + services on delivery, ${orders.length - toCollect} are paid`);
 
-  // 5. Routes are empty now
+  // 6. Routes are empty now
   const routes = await prisma.route.deleteMany({ where: { companyId: company.id, orders: { none: {} } } });
 
   console.log(`\nDone: ${orders.length} orders back in Pending, ${renamed} renumbered to JO-, ${routes.count} empty routes removed.`);

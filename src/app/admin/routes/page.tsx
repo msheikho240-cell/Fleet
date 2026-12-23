@@ -1,5 +1,6 @@
 "use client";
 
+import RouteEditor from "@/components/dispatch/RouteEditor";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -97,6 +98,8 @@ export default function RoutesPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const [editing, setEditing] = useState<string | null>(null);
 
   const remove = async (id: string) => {
     if (confirm !== id) return setConfirm(id);
@@ -228,6 +231,9 @@ export default function RoutesPage() {
                   <button onClick={() => setOpen(open === route.id ? null : route.id)} className={btnSecondary}>
                     <Icon d={ICON.map} className="w-4 h-4" /> {open === route.id ? "Hide map" : "Show map"}
                   </button>
+                  <button onClick={() => setEditing(route.id)} className={btnSecondary}>
+                    <Icon d={ICON.pencil} className="w-4 h-4" /> Edit route
+                  </button>
                   <Link href={`/admin/routes/${route.id}/print`} target="_blank" className={btnSecondary}>
                     <Icon d={ICON.printer} className="w-4 h-4" /> Print manifest
                   </Link>
@@ -243,6 +249,7 @@ export default function RoutesPage() {
           })}
         </div>
       )}
+      {editing && <RouteEditor routeId={editing} onClose={() => setEditing(null)} onSaved={load} />}
     </div>
   );
 }

@@ -69,12 +69,35 @@ export function statusStyle(status: string) {
 }
 
 export const AVAILABLE_SERVICES = [
-  "Fitting",
-  "Assembly",
+  "Assembly / Fitting",
   "Removal of Old Item",
   "Unpacking",
   "Room of Choice Delivery",
 ];
+
+/** "Fitting", "assembly", "Fitting & Assembly"… are one job: "Assembly / Fitting". */
+export function normaliseServiceName(name: string): string {
+  const n = name.trim().replace(/\s+/g, " ");
+  if (/^(assembly|fitting|assembly ?[/&+]? ?(and )?fitting|fitting ?[/&+]? ?(and )?assembly)$/i.test(n)) return "Assembly / Fitting";
+  return n;
+}
+
+/**
+ * What the driver collects at the door: the item's selling price plus every service fee.
+ * 0 or nothing = already paid.
+ */
+export function collectAmount(sellingPrice: number | null | undefined, services: { price: number | null | undefined }[] = []): number | null {
+  const total = (sellingPrice || 0) + services.reduce((s, x) => s + (x.price || 0), 0);
+  return total > 0.004 ? Math.round(total * 100) / 100 : null;
+}
+
+/** The lines that make up the amount to collect, for drivers and the manifest. */
+export function collectBreakdown(o: { sellingPrice?: number | null; services?: { name: string; price: number }[] }): { label: string; amount: number }[] {
+  const lines: { label: string; amount: number }[] = [];
+  if (o.sellingPrice && o.sellingPrice > 0) lines.push({ label: "Item", amount: o.sellingPrice });
+  for (const s of o.services || []) if (s.price > 0) lines.push({ label: s.name, amount: s.price });
+  return lines;
+}
 
 /** How the driver took payment at the door. */
 export const PAYMENT_METHODS = [
@@ -170,7 +193,7 @@ export function trackingUrl(trackingNumber: string, postcode: string): string {
   return `${base}/track?tracking=${encodeURIComponent(trackingNumber)}&postcode=${encodeURIComponent(postcode)}`;
 }
 
-/** Turn "Fitting:30;Assembly:20" (CSV services column) into service rows. */
+/** Turn "Assembly / Fitting:30;Removal of Old Item:20" (CSV services column) into service rows. */
 export function parseServicesCell(cell: string | undefined | null): { name: string; price: number }[] {
   if (!cell) return [];
   return cell
@@ -179,7 +202,7 @@ export function parseServicesCell(cell: string | undefined | null): { name: stri
     .filter(Boolean)
     .map((part) => {
       const [name, price] = part.split(":").map((x) => x.trim());
-      return { name, price: parseFloat((price || "0").replace(/[£,]/g, "")) || 0 };
+      return { name: normaliseServiceName(name || ""), price: parseFloat((price || "0").replace(/[£,]/g, "")) || 0 };
     })
     .filter((s) => s.name);
 }

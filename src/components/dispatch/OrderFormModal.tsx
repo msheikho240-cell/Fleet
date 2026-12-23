@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AVAILABLE_SERVICES } from "@/lib/tracking";
+import { AVAILABLE_SERVICES, normaliseServiceName } from "@/lib/tracking";
 import { api, btnPrimary, btnSecondary, Field, ICON, Icon, inputCls, Modal } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import type { EditableOrder } from "./types";
@@ -40,8 +40,8 @@ export default function OrderFormModal({
   const paymentLocked = !!order?.paymentCollectedAt;
   const [services, setServices] = useState<ServiceRow[]>(
     (order?.services || []).map((s) => ({
-      name: s.name,
-      custom: !(AVAILABLE_SERVICES as readonly string[]).includes(s.name),
+      name: normaliseServiceName(s.name),
+      custom: !(AVAILABLE_SERVICES as readonly string[]).includes(normaliseServiceName(s.name)),
       price: s.price ? String(s.price) : "",
     }))
   );
@@ -134,8 +134,11 @@ export default function OrderFormModal({
             </Field>
             {paymentLocked ? (
               <p className="text-[11px] font-semibold text-brand-700 mt-1">The driver already collected this. It can&apos;t change.</p>
-            ) : parseFloat(form.sellingPrice) > 0 ? (
-              <p className="text-[11px] font-bold text-signal-700 mt-1">Driver collects £{parseFloat(form.sellingPrice).toFixed(2)} at the door</p>
+            ) : (parseFloat(form.sellingPrice) || 0) + servicesTotal > 0 ? (
+              <p className="text-[11px] font-bold text-signal-700 mt-1">
+                Driver collects £{((parseFloat(form.sellingPrice) || 0) + servicesTotal).toFixed(2)} at the door
+                {servicesTotal > 0 && ` (item £${(parseFloat(form.sellingPrice) || 0).toFixed(2)} + services £${servicesTotal.toFixed(2)})`}
+              </p>
             ) : (
               <p className="text-[11px] text-slate-500 mt-1">Paid. The driver collects nothing (leave 0 or empty)</p>
             )}
@@ -248,6 +251,22 @@ export default function OrderFormModal({
           </div>
         )}
 
+        {/* What the driver will take at the door, item + services */}
+        {!paymentLocked && (
+          <div className="mt-5 flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-paper px-4 py-3 text-sm">
+            <span className="text-slate-600">
+              Driver collects at the door
+              {servicesTotal > 0 && (parseFloat(form.sellingPrice) || 0) > 0 && (
+                <span className="block text-xs text-slate-500">
+                  Item £{(parseFloat(form.sellingPrice) || 0).toFixed(2)} + services £{servicesTotal.toFixed(2)}
+                </span>
+              )}
+            </span>
+            <b className="text-base tabular text-ink">
+              {(parseFloat(form.sellingPrice) || 0) + servicesTotal > 0 ? `£${((parseFloat(form.sellingPrice) || 0) + servicesTotal).toFixed(2)}` : "Nothing (paid)"}
+            </b>
+          </div>
+        )}
         {error && <div className="mt-4 bg-red-50 border border-red-100 text-red-700 p-3 rounded-lg text-sm">{error}</div>}
         {dupWarning && (
           <div role="alert" className="mt-4 bg-signal-100 border border-signal-300 p-3 rounded-lg text-sm">

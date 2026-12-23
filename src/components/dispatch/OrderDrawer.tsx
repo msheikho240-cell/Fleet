@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { formatDay, formatMoney, paymentMethodLabel, STATUS_LABELS, statusStyle, trackingUrl } from "@/lib/tracking";
+import { collectBreakdown, formatDay, formatMoney, paymentMethodLabel, STATUS_LABELS, statusStyle, trackingUrl } from "@/lib/tracking";
 import { localDateKey } from "@/lib/dates";
 import { api, btnDanger, btnPrimary, btnSecondary, ICON, Icon, Spinner, StatusBadge, Stars } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
@@ -278,6 +278,16 @@ export default function OrderDrawer({
                   ) : (
                     <p className="text-slate-600 mt-0.5">Not collected yet. The driver can&apos;t complete the delivery without recording it.</p>
                   )}
+                  {collectBreakdown(order).length > 1 && (
+                    <ul className="mt-2 pt-2 border-t border-black/10 space-y-0.5 text-slate-600">
+                      {collectBreakdown(order).map((l, i) => (
+                        <li key={i} className="flex justify-between gap-3">
+                          <span>{l.label}</span>
+                          <span className="tabular">{formatMoney(l.amount)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </section>
               ) : null}
 
@@ -438,7 +448,7 @@ export default function OrderDrawer({
                 </button>
                 {order.route && !["DELIVERED", "FAILED", "CANCELLED"].includes(order.status) ? (
                   <button onClick={unassign} className={btnSecondary} disabled={busy}>
-                    <Icon d={ICON.back} className="w-4 h-4" /> Back to Pending
+                    <Icon d={ICON.back} className="w-4 h-4" /> Take off route
                   </button>
                 ) : (
                   <span />

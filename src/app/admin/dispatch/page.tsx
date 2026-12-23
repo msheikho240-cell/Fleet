@@ -8,6 +8,7 @@ import { toast } from "@/components/ui/Toast";
 import ImportModal from "@/components/dispatch/ImportModal";
 import OrderFormModal from "@/components/dispatch/OrderFormModal";
 import RoutePlanner from "@/components/dispatch/RoutePlanner";
+import AddToRouteModal from "@/components/dispatch/AddToRouteModal";
 import OrderDrawer from "@/components/dispatch/OrderDrawer";
 import type { Driver, EditableOrder, Order, Vehicle } from "@/components/dispatch/types";
 
@@ -27,7 +28,7 @@ export default function DispatchPage() {
   const [debounced, setDebounced] = useState("");
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string[]>([]);
-  const [modal, setModal] = useState<null | "import" | "create" | "route">(null);
+  const [modal, setModal] = useState<null | "import" | "create" | "route" | "addToRoute">(null);
   const [editing, setEditing] = useState<EditableOrder | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -191,8 +192,11 @@ export default function DispatchPage() {
             <button onClick={() => setSelected([])} className="px-3 py-2 text-sm text-slate-300 hover:text-white">
               Clear
             </button>
+            <button onClick={() => setModal("addToRoute")} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-white/25 hover:bg-white/10 text-white text-sm font-semibold">
+              <Icon d={ICON.plus} className="w-4 h-4" /> Add to a route
+            </button>
             <button onClick={() => setModal("route")} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-signal-400 hover:bg-signal-300 text-ink text-sm font-bold">
-              <Icon d={ICON.map} className="w-4 h-4" /> Plan route
+              <Icon d={ICON.map} className="w-4 h-4" /> Plan new route
             </button>
           </div>
         </div>
@@ -371,6 +375,16 @@ export default function DispatchPage() {
       {modal === "import" && <ImportModal onClose={() => setModal(null)} onDone={fetchOrders} />}
       {modal === "create" && <OrderFormModal prefixes={prefixes} onClose={() => setModal(null)} onSaved={fetchOrders} />}
       {editing && <OrderFormModal order={editing} prefixes={prefixes} onClose={() => setEditing(null)} onSaved={fetchOrders} />}
+      {modal === "addToRoute" && (
+        <AddToRouteModal
+          orderIds={selected}
+          onClose={() => setModal(null)}
+          onDone={() => {
+            setSelected([]);
+            fetchOrders();
+          }}
+        />
+      )}
       {modal === "route" && (
         <RoutePlanner
           orders={selectedOrders}

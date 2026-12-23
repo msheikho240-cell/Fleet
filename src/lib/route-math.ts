@@ -21,8 +21,9 @@ export const BASE_STOP_MINUTES = 8; // park, unload, hand over
 
 /** Minutes a service usually adds on site. Anything unknown gets 15. */
 const SERVICE_MINUTES: Record<string, number> = {
+  "assembly / fitting": 30,
   fitting: 30,
-  assembly: 25,
+  assembly: 30,
   "removal of old item": 10,
   unpacking: 10,
   "room of choice delivery": 5,

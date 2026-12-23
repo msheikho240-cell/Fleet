@@ -5,7 +5,7 @@ import { authenticateApiKey } from "@/lib/apikeys";
 import { checkOrderAllowance, companyPrefixes, uniqueTrackingNumber } from "@/lib/company";
 import { geocodePostcodes, normalisePostcode } from "@/lib/geo";
 import { logEvents } from "@/lib/events";
-import { ORDER_STATUSES } from "@/lib/tracking";
+import { collectAmount, normaliseServiceName, ORDER_STATUSES } from "@/lib/tracking";
 import { baseUrlFrom, publicOrder } from "@/lib/public-order";
 import { z } from "zod";
 
@@ -95,9 +95,10 @@ export async function POST(req: NextRequest) {
         description: item.description || null,
         notes: item.notes || null,
         sellingPrice: item.sellingPrice ?? null,
-        amountToCollect: item.sellingPrice && item.sellingPrice > 0 ? item.sellingPrice : null,
+        // Item price + service fees = what the driver collects
+        amountToCollect: collectAmount(item.sellingPrice, item.services),
         weight: item.weight ?? null,
-        services: item.services?.length ? { create: item.services } : undefined,
+        services: item.services?.length ? { create: item.services.map((s) => ({ ...s, name: normaliseServiceName(s.name) })) } : undefined,
       },
       include: INCLUDE,
     });

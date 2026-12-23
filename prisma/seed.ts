@@ -93,9 +93,9 @@ async function main() {
   const sampleOrders = [
     { customerName: "John Smith", deliveryAddress: "14 High Street, Aylesbury", postcode: "HP20 1SQ", description: "3-seater sofa bed", trackingNumber: "JO-10000001", sellingPrice: 649, services: [{ name: "Room of Choice Delivery", price: 0 }] },
     { customerName: "Sarah Jones", deliveryAddress: "22 Buckingham Road, Bicester", postcode: "OX26 6BT", description: "Coffee table", trackingNumber: "JO-10000002", sellingPrice: 189 },
-    { customerName: "Michael Brown", deliveryAddress: "7 Church Lane, Thame", postcode: "OX9 3AJ", description: "Wardrobe set", trackingNumber: "JO-10000003", sellingPrice: 899, services: [{ name: "Assembly", price: 45 }] },
-    { customerName: "Emma Wilson", deliveryAddress: "31 Station Road, Haddenham", postcode: "HP17 8AN", description: "Dining table + 4 chairs", trackingNumber: "JO-10000004", sellingPrice: 549, services: [{ name: "Assembly", price: 35 }, { name: "Removal of Old Item", price: 25 }] },
-    { customerName: "David Taylor", deliveryAddress: "5 Mill End, Long Crendon", postcode: "HP18 9BG", description: "King size bed frame", trackingNumber: "JO-10000005", sellingPrice: 479, services: [{ name: "Fitting", price: 40 }] },
+    { customerName: "Michael Brown", deliveryAddress: "7 Church Lane, Thame", postcode: "OX9 3AJ", description: "Wardrobe set", trackingNumber: "JO-10000003", sellingPrice: 899, services: [{ name: "Assembly / Fitting", price: 45 }] },
+    { customerName: "Emma Wilson", deliveryAddress: "31 Station Road, Haddenham", postcode: "HP17 8AN", description: "Dining table + 4 chairs", trackingNumber: "JO-10000004", sellingPrice: 549, services: [{ name: "Assembly / Fitting", price: 35 }, { name: "Removal of Old Item", price: 25 }] },
+    { customerName: "David Taylor", deliveryAddress: "5 Mill End, Long Crendon", postcode: "HP18 9BG", description: "King size bed frame", trackingNumber: "JO-10000005", sellingPrice: 479, services: [{ name: "Assembly / Fitting", price: 40 }] },
   ];
 
   let created = 0;
@@ -108,8 +108,8 @@ async function main() {
     await prisma.order.create({
       data: {
         ...o,
-        // Selling price is what the driver collects at the door
-        amountToCollect: o.sellingPrice > 0 ? o.sellingPrice : null,
+        // Item price + service fees is what the driver collects at the door
+        amountToCollect: o.sellingPrice + (services?.reduce((t, x) => t + x.price, 0) || 0) || null,
         companyId: company.id,
         services: services?.length ? { create: services } : undefined,
         events: { create: { status: "PENDING", note: "Order received" } },

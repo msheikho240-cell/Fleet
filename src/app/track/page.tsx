@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { formatTime, timeAgo } from "@/lib/dates";
-import { formatMoney } from "@/lib/tracking";
+import { collectBreakdown, formatMoney } from "@/lib/tracking";
 import { ICON, Icon, Spinner, Stars } from "@/components/ui/kit";
 import type { MapLine, MapMarker } from "@/components/map/LiveMap";
 
@@ -38,7 +38,8 @@ interface TrackResult {
     rating: number | null;
     feedback: string | null;
     createdAt: string;
-    services: { name: string }[];
+    services: { name: string; price: number }[];
+    sellingPrice: number | null;
     events: { status: string; note: string | null; createdAt: string }[];
     driver: { name: string } | null;
     company: { name: string; brandColor: string; phone: string | null; email: string | null } | null;
@@ -362,6 +363,13 @@ function TrackInner() {
                 <div>
                   <p className="font-bold text-ink">To pay on delivery</p>
                   <p className="text-sm text-slate-700">Please have it ready for the driver: cash, card or bank transfer.</p>
+                  {collectBreakdown(result.order).length > 1 && (
+                    <p className="text-xs text-slate-600 mt-1">
+                      {collectBreakdown(result.order)
+                        .map((l) => `${l.label} ${formatMoney(l.amount)}`)
+                        .join(" + ")}
+                    </p>
+                  )}
                 </div>
                 <p className="text-2xl font-extrabold font-wide tabular text-ink">{formatMoney(result.order.amountToCollect)}</p>
               </div>

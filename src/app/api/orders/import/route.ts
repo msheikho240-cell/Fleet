@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { duplicateMessage, findDuplicate } from "@/lib/duplicates";
 import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
-import { isValidTrackingNumber, parseServicesCell } from "@/lib/tracking";
+import { collectAmount, isValidTrackingNumber, parseServicesCell } from "@/lib/tracking";
 import { checkOrderAllowance, companyPrefixes, uniqueTrackingNumber } from "@/lib/company";
 import { geocodePostcodes, normalisePostcode } from "@/lib/geo";
 import { logEvents } from "@/lib/events";
@@ -46,7 +46,8 @@ function money(v: string): number | null {
  * POST /api/orders/import
  * Bulk import orders. Expected JSON body: { orders: [ { customerName, deliveryAddress, postcode, ... } ] }
  * Optional columns: sellingPrice (what the driver collects at the door; empty or 0 = paid),
- * services ("Fitting:30;Assembly:20"), notes, customerEmail, customerPhone.
+ * services ("Assembly / Fitting:30;Removal of Old Item:20"), notes, customerEmail, customerPhone.
+ * The driver collects sellingPrice + service fees.
  */
 export async function POST(req: NextRequest) {
   const auth = await authorize(req, "ADMIN");
@@ -144,7 +145,7 @@ export async function POST(req: NextRequest) {
           notes: pick(row, "notes") || null,
           weight: isNaN(weight) ? null : weight,
           sellingPrice: money(pick(row, "sellingPrice")),
-          amountToCollect: (money(pick(row, "sellingPrice")) ?? 0) > 0 ? money(pick(row, "sellingPrice")) : null,
+          amountToCollect: collectAmount(money(pick(row, "sellingPrice")), services),
           services: services.length ? { create: services } : undefined,
         },
         select: { id: true },

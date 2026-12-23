@@ -66,6 +66,7 @@ export const ROUTE_ORDER_SELECT = {
   deliveredAt: true,
   attempts: true,
   failureReason: true,
+  externalRef: true,
   amountToCollect: true,
   amountCollected: true,
   paymentMethod: true,

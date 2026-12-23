@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ATTEMPT_OUTCOMES,
   CANT_DELIVER_OPTIONS,
+  collectBreakdown,
   dueAtDoor,
   formatDay,
   formatMoney,
@@ -466,6 +467,16 @@ export default function StopPage({ params }: { params: { id: string } }) {
                 <p className="font-bold text-ink">Collect payment</p>
                 <p className="text-2xl font-extrabold font-wide tabular text-ink">{formatMoney(due)}</p>
               </div>
+              {collectBreakdown(order).length > 1 && (
+                <ul className="mt-2 space-y-0.5 text-sm text-slate-700">
+                  {collectBreakdown(order).map((l, i) => (
+                    <li key={i} className="flex justify-between gap-3">
+                      <span>{l.label}</span>
+                      <span className="tabular">{formatMoney(l.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <p className="text-sm font-semibold text-slate-700 mt-3 mb-2">How did they pay?</p>
               <div className="grid grid-cols-3 gap-2">
                 {PAYMENT_METHODS.map((m) => (

@@ -32,6 +32,7 @@ interface Stop {
   longitude: number | null;
   attempts: number;
   failureReason: string | null;
+  sellingPrice: number | null;
   amountToCollect: number | null;
   amountCollected: number | null;
   paymentMethod: string | null;

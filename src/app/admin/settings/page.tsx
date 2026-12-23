@@ -438,7 +438,7 @@ function ApiTab({ data }: { data: CompanyData }) {
     "postcode": "HP20 1SQ",
     "description": "3-seater sofa bed",
     "sellingPrice": 649,
-    "services": [{ "name": "Assembly", "price": 35 }]
+    "services": [{ "name": "Assembly / Fitting", "price": 35 }]
   }'`}</Code>
           <p className="text-xs text-slate-500 mt-2">
             Returns the <b>trackingNumber</b> and a <b>trackingUrl</b> you can email to your customer. Sending the same <code>reference</code> again returns the
@@ -466,7 +466,7 @@ function ApiTab({ data }: { data: CompanyData }) {
                 <b>customerName, deliveryAddress, postcode</b> — required
               </li>
               <li>customerPhone, customerEmail, description, notes</li>
-              <li>sellingPrice: what the driver collects at the door (leave out or 0 if paid); weight</li>
+              <li>sellingPrice + service prices: what the driver collects at the door (leave out or 0 if paid); weight</li>
               <li>services: [{`{ name, price }`}]</li>
               <li>reference: your own order number</li>
             </ul>

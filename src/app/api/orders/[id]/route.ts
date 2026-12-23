@@ -5,6 +5,7 @@ import { geocodePostcode, normalisePostcode } from "@/lib/geo";
 import { logEvent } from "@/lib/events";
 import { parseLocalDate } from "@/lib/dates";
 import { duplicateMessage, findDuplicate } from "@/lib/duplicates";
+import { collectAmount, normaliseServiceName } from "@/lib/tracking";
 import { z } from "zod";
 
 type Ctx = { params: { id: string } };
@@ -75,14 +76,21 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
     const existing = await prisma.order.findFirst({ where: { id: params.id, companyId } });
     if (!existing) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
-    const { unassign, reopen, scheduledFor, services, ...fields } = body;
+    const { unassign, reopen, scheduledFor, ...fields } = body;
+    const services = body.services?.map((s) => ({ ...s, name: normaliseServiceName(s.name) }));
     const data: Record<string, unknown> = { ...fields };
     if (scheduledFor !== undefined) data.scheduledFor = scheduledFor ? parseLocalDate(scheduledFor) : null;
-    if (fields.sellingPrice !== undefined && (fields.sellingPrice ?? null) !== (existing.sellingPrice ?? null)) {
-      if (existing.paymentCollectedAt) {
-        return NextResponse.json({ error: "The driver already collected payment, so the price can't change" }, { status: 400 });
+    // Item price + service fees = what the driver collects
+    if (fields.sellingPrice !== undefined || services) {
+      const currentServices = services ?? (await prisma.orderService.findMany({ where: { orderId: existing.id }, select: { price: true } }));
+      const price = fields.sellingPrice !== undefined ? fields.sellingPrice : existing.sellingPrice;
+      const amount = collectAmount(price, currentServices);
+      if ((amount ?? 0) !== (existing.amountToCollect ?? 0)) {
+        if (existing.paymentCollectedAt) {
+          return NextResponse.json({ error: "The driver already collected payment, so prices can't change" }, { status: 400 });
+        }
+        data.amountToCollect = amount;
       }
-      data.amountToCollect = fields.sellingPrice && fields.sellingPrice > 0 ? fields.sellingPrice : null;
     }
     if (fields.externalRef !== undefined) {
       data.externalRef = fields.externalRef?.trim() || null;

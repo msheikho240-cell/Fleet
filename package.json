@@ -11,7 +11,8 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "lint": "next lint",
-    "db:reset-orders": "tsx prisma/reset-orders.ts"
+    "db:reset-orders": "tsx prisma/reset-orders.ts",
+    "db:sync-collect": "tsx prisma/sync-collect.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",

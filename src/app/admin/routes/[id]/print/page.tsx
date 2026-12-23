@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatMoney, STATUS_LABELS } from "@/lib/tracking";
+import { collectBreakdown, formatMoney, STATUS_LABELS } from "@/lib/tracking";
 import { formatDuration, kmToMiles } from "@/lib/route-math";
 import { api, btnPrimary, ICON, Icon, PageLoader } from "@/components/ui/kit";
 
@@ -51,6 +51,8 @@ export default function PrintManifest({ params }: { params: { id: string } }) {
   const services = route.orders.reduce((s, o) => s + o.services.length, 0);
   const cod = route.orders.filter((o) => o.amountToCollect && o.amountToCollect > 0);
   const codTotal = cod.reduce((s, o) => s + (o.amountToCollect || 0), 0);
+  const codItems = cod.reduce((s, o) => s + (o.sellingPrice || 0), 0);
+  const codServices = cod.reduce((s, o) => s + o.services.reduce((t, x) => t + (x.price || 0), 0), 0);
 
   return (
     <div className="bg-white min-h-screen p-6 sm:p-10 max-w-4xl mx-auto text-slate-900">
@@ -94,6 +96,26 @@ export default function PrintManifest({ params }: { params: { id: string } }) {
         </div>
       </header>
 
+      {cod.length > 0 && (
+        <div className="mb-4 border-2 border-black p-3 text-sm grid grid-cols-3 gap-2">
+          <p>
+            Items to collect
+            <br />
+            <b className="text-base">{formatMoney(codItems)}</b>
+          </p>
+          <p>
+            Service fees to collect
+            <br />
+            <b className="text-base">{formatMoney(codServices)}</b>
+          </p>
+          <p>
+            Total from {cod.length} customer{cod.length === 1 ? "" : "s"}
+            <br />
+            <b className="text-base">{formatMoney(codTotal)}</b>
+          </p>
+        </div>
+      )}
+
       <ol className="space-y-0">
         {route.orders.map((o, i) => (
           <li key={o.id} className="print-break grid grid-cols-[40px_1fr_180px] gap-4 py-4 border-b border-slate-300">
@@ -107,15 +129,23 @@ export default function PrintManifest({ params }: { params: { id: string } }) {
               </p>
               {o.customerPhone && <p>☎ {o.customerPhone}</p>}
               {o.description && <p className="mt-1">📦 {o.description}</p>}
-              {o.services.length > 0 && <p className="mt-1 font-semibold">🔧 {o.services.map((s) => s.name).join(", ")}</p>}
+              {o.services.length > 0 && (
+                <p className="mt-1 font-semibold">
+                  🔧 {o.services.map((s) => (s.price > 0 ? `${s.name} (${formatMoney(s.price)})` : s.name)).join(", ")}
+                </p>
+              )}
               {o.notes && <p className="mt-1 italic">Note: {o.notes}</p>}
               {o.amountToCollect ? (
-                <p className="mt-1 inline-block border-2 border-black px-2 py-0.5 font-bold">COLLECT {formatMoney(o.amountToCollect)}</p>
-              ) : null}
-              <p className="text-xs text-slate-500 mt-1">
-                {o.sellingPrice != null ? `Value ${formatMoney(o.sellingPrice)} · ` : ""}
-                {STATUS_LABELS[o.status]}
-              </p>
+                <div className="mt-1.5 inline-block border-2 border-black px-2.5 py-1">
+                  <p className="font-bold">COLLECT {formatMoney(o.amountToCollect)}</p>
+                  {collectBreakdown(o).length > 1 && (
+                    <p className="text-xs">{collectBreakdown(o).map((l) => `${l.label} ${formatMoney(l.amount)}`).join(" + ")}</p>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-1 text-xs font-semibold">Paid, nothing to collect</p>
+              )}
+              <p className="text-xs text-slate-500 mt-1">{STATUS_LABELS[o.status]}</p>
             </div>
             <div className="text-[10px] text-slate-500">
               <div className="border border-slate-400 h-14 rounded mb-1" />
