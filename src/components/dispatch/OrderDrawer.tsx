@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { collectBreakdown, formatDay, formatMoney, paymentMethodLabel, STATUS_LABELS, statusStyle, trackingUrl } from "@/lib/tracking";
 import { localDateKey } from "@/lib/dates";
+import ChangeStatusModal from "./ChangeStatusModal";
 import { api, btnDanger, btnPrimary, btnSecondary, ICON, Icon, Spinner, StatusBadge, Stars } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import { whatsappLink } from "@/components/driver/nav-links";
@@ -63,6 +64,7 @@ export default function OrderDrawer({
   const [order, setOrder] = useState<FullOrder | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [changingStatus, setChangingStatus] = useState(false);
   const [note, setNote] = useState("");
 
   const load = useCallback(() => {
@@ -161,6 +163,12 @@ export default function OrderDrawer({
                   <h2 className="text-xl font-bold text-slate-900 truncate">{order.customerName}</h2>
                   <div className="flex items-center gap-2 mt-2 flex-wrap">
                     <StatusBadge status={order.status} />
+                    <button
+                      onClick={() => setChangingStatus(true)}
+                      className="text-[11px] font-semibold text-slate-600 border border-slate-200 hover:border-slate-400 hover:text-ink rounded-md px-2 py-0.5"
+                    >
+                      Change status
+                    </button>
                     {order.source !== "dashboard" && (
                       <span className="text-[11px] font-semibold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md">via {order.source}</span>
                     )}
@@ -467,6 +475,16 @@ export default function OrderDrawer({
           </>
         )}
       </aside>
+      {changingStatus && order && (
+        <ChangeStatusModal
+          order={order}
+          onClose={() => setChangingStatus(false)}
+          onDone={() => {
+            load();
+            onChanged();
+          }}
+        />
+      )}
     </div>
   );
 }
