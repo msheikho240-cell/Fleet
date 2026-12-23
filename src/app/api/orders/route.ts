@@ -6,7 +6,8 @@ import { ORDER_STATUSES } from "@/lib/tracking";
 import { backfillCompanyCoordinates, geocodePostcode, normalisePostcode } from "@/lib/geo";
 import { logEvent } from "@/lib/events";
 import { checkOrderAllowance, companyPrefixes, uniqueTrackingNumber } from "@/lib/company";
-import { dayRange } from "@/lib/dates";
+import { dayRange, parseLocalDate } from "@/lib/dates";
+import { CLOSED_STATUSES, SOON_DAYS, UNPLANNED_STATUSES } from "@/lib/due";
 import { duplicateMessage, findDuplicate } from "@/lib/duplicates";
 import { collectAmount, normaliseServiceName } from "@/lib/tracking";
 import { z } from "zod";
@@ -28,11 +29,17 @@ export async function GET(req: NextRequest) {
   const from = searchParams.get("from");
   const to = searchParams.get("to");
 
+  // Delivery-date filters: soon (3 days or less to go, or past), soonunplanned, late, nodate
+  const due = searchParams.get("due") || "";
+
   const where: Prisma.OrderWhereInput = { companyId };
 
   // Older orders may not have map coordinates yet
   await backfillCompanyCoordinates(companyId);
-  if (status === "MISSED") {
+  if (status === "OPEN") {
+    // Still to deliver: everything except delivered and cancelled
+    where.status = { notIn: [...CLOSED_STATUSES] };
+  } else if (status === "MISSED") {
     // Waiting in Pending after a failed delivery attempt
     where.status = "PENDING";
     where.attempts = { gt: 0 };
@@ -54,6 +61,19 @@ export async function GET(req: NextRequest) {
     where.deliveredAt = range;
   }
 
+  let dueCounts: DueCounts | undefined;
+  if (isAdmin && sort !== "delivered") {
+    const d = await dueBuckets(companyId);
+    dueCounts = d.counts;
+    const pick: Record<string, Prisma.OrderWhereInput> = {
+      soon: d.where.soon,
+      soonunplanned: d.where.soonUnplanned,
+      late: d.where.late,
+      nodate: d.where.noDate,
+    };
+    if (pick[due]) where.AND = [pick[due]];
+  }
+
   if (q) {
     where.OR = [
       { trackingNumber: { contains: q, mode: "insensitive" } },
@@ -73,10 +93,15 @@ export async function GET(req: NextRequest) {
       where,
       include: {
         driver: { select: { name: true } },
-        route: { select: { name: true } },
+        route: { select: { name: true, date: true } },
         services: { select: { id: true, name: true, price: true, notes: true } },
       },
-      orderBy: sort === "delivered" ? [{ deliveredAt: "desc" }, { createdAt: "desc" }] : { createdAt: "desc" },
+      orderBy:
+        sort === "delivered"
+          ? [{ deliveredAt: "desc" }, { createdAt: "desc" }]
+          : sort === "due" || where.AND
+            ? [{ scheduledFor: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }]
+            : { createdAt: "desc" },
       skip: (page - 1) * limit,
       take: limit,
     }),
@@ -95,6 +120,9 @@ export async function GET(req: NextRequest) {
   const counts: Record<string, number> = {};
   for (const g of grouped) counts[g.status] = g._count._all;
   counts.MISSED = missed;
+  counts.OPEN = Object.entries(counts)
+    .filter(([k]) => !["DELIVERED", "CANCELLED", "MISSED", "OPEN"].includes(k))
+    .reduce((t, [, n]) => t + n, 0);
 
   return NextResponse.json({
     orders,
@@ -102,9 +130,45 @@ export async function GET(req: NextRequest) {
     page,
     pages: Math.ceil(total / limit),
     counts,
+    dueCounts,
     collected: money._sum.amountCollected || 0,
   });
 }
+
+type DueCounts = { soon: number; soonUnplanned: number; late: number; noDate: number };
+
+/**
+ * Orders coming up, company-wide (search and status filters don't change these).
+ * soon: not delivered, delivery date within the next 3 days or already passed.
+ * soonUnplanned: the same, but not on a route yet.
+ * late: the date has passed. noDate: waiting to plan with no date.
+ */
+async function dueBuckets(companyId: string) {
+  const open = { notIn: [...CLOSED_STATUSES] } as Prisma.EnumOrderStatusFilter;
+  const unplanned = { in: [...UNPLANNED_STATUSES] } as Prisma.EnumOrderStatusFilter;
+  const today = dayRange();
+  const last = new Date();
+  last.setDate(last.getDate() + SOON_DAYS);
+  const until = dayRange(last).end;
+
+  const where = {
+    soon: { companyId, status: open, scheduledFor: { lte: until } },
+    soonUnplanned: { companyId, status: unplanned, scheduledFor: { lte: until } },
+    late: { companyId, status: open, scheduledFor: { lt: today.start } },
+    noDate: { companyId, status: unplanned, scheduledFor: null },
+  } satisfies Record<string, Prisma.OrderWhereInput>;
+
+  const [soon, soonUnplanned, late, noDate] = await Promise.all([
+    prisma.order.count({ where: where.soon }),
+    prisma.order.count({ where: where.soonUnplanned }),
+    prisma.order.count({ where: where.late }),
+    prisma.order.count({ where: where.noDate }),
+  ]);
+  return { where, counts: { soon, soonUnplanned, late, noDate } as DueCounts };
+}
+
+/** A delivery date from a form or API: YYYY-MM-DD. */
+const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 
 const serviceSchema = z.object({
   name: z.string().min(1),
@@ -126,6 +190,8 @@ const createOrderSchema = z.object({
   /** What the driver collects at the door. 0 or missing = already paid */
   sellingPrice: z.number().min(0).max(100000).optional(),
   services: z.array(serviceSchema).optional(),
+  /** The day the customer expects it (YYYY-MM-DD) */
+  scheduledFor: dateField.nullable().optional(),
   /** Create even though an open order exists at the same postcode */
   allowDuplicate: z.boolean().optional(),
 });
@@ -175,6 +241,7 @@ export async function POST(req: NextRequest) {
         weight: data.weight,
         notes: data.notes,
         sellingPrice: data.sellingPrice,
+        scheduledFor: data.scheduledFor ? parseLocalDate(data.scheduledFor) : null,
         // Item price + service fees = what the driver collects
         amountToCollect: collectAmount(data.sellingPrice, data.services),
         services:

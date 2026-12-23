@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { authorize } from "@/lib/auth";
 import { geocodePostcode, normalisePostcode } from "@/lib/geo";
-import { logEvent } from "@/lib/events";
+import { addNote, logEvent } from "@/lib/events";
+import { dayKeyOf } from "@/lib/due";
 import { parseLocalDate } from "@/lib/dates";
 import { duplicateMessage, findDuplicate } from "@/lib/duplicates";
-import { collectAmount, normaliseServiceName } from "@/lib/tracking";
+import { collectAmount, formatDay, normaliseServiceName } from "@/lib/tracking";
 import { z } from "zod";
 
 type Ctx = { params: { id: string } };
@@ -61,7 +62,7 @@ const updateSchema = z.object({
   unassign: z.boolean().optional(),
   /** Bring a failed or cancelled order back for a new delivery. */
   reopen: z.boolean().optional(),
-  /** Earliest delivery day, YYYY-MM-DD, or null for "any day". */
+  /** The customer's delivery date, YYYY-MM-DD, or null for none. */
   scheduledFor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 
@@ -132,6 +133,16 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       }
       return tx.order.update({ where: { id: params.id }, data });
     });
+    // Office-only history line when the delivery date moves
+    const before = dayKeyOf(existing.scheduledFor);
+    if (scheduledFor !== undefined && (scheduledFor || null) !== before) {
+      await addNote(
+        order.id,
+        order.status,
+        scheduledFor ? `Delivery date ${before ? `changed from ${formatDay(before)} ` : "set "}to ${formatDay(scheduledFor)}` : "Delivery date removed",
+        auth.session.name
+      );
+    }
     if (reopen) await logEvent(order.id, "PENDING", "We're arranging a new delivery for you", auth.session.name);
     else if (unassign) await logEvent(order.id, "PENDING", "Removed from route", auth.session.name);
 

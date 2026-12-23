@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatMoney, paymentMethodLabel } from "@/lib/tracking";
 import { localDateKey } from "@/lib/dates";
+import { deliveryDue } from "@/lib/due";
 import { downloadCsv } from "@/lib/csv";
 import { api, btnSecondary, EmptyState, ICON, Icon, PageHeader, Spinner } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
@@ -108,6 +109,11 @@ export default function DeliveredPage() {
         `delivered-${localDateKey()}.csv`,
         d.orders.map((o) => ({
           deliveredAt: o.deliveredAt ? new Date(o.deliveredAt).toLocaleString("en-GB") : "",
+          deliveryDate: o.scheduledFor ? o.scheduledFor.slice(0, 10) : "",
+          onTime: (() => {
+            const d = deliveryDue(o);
+            return d.level === "onTime" ? "On time" : d.level === "deliveredLate" ? d.label : "";
+          })(),
           trackingNumber: o.trackingNumber,
           orderNumber: o.externalRef || "",
           customerName: o.customerName,
@@ -210,6 +216,7 @@ export default function DeliveredPage() {
                               {new Date(o.deliveredAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
                             </p>
                             <p className="text-xs text-slate-500">{new Date(o.deliveredAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</p>
+                            <OnTime order={o} />
                           </>
                         ) : (
                           "—"
@@ -291,4 +298,12 @@ export default function DeliveredPage() {
       )}
     </div>
   );
+}
+
+/** Was it delivered by the customer's delivery date? */
+function OnTime({ order }: { order: DeliveredOrder }) {
+  const d = deliveryDue(order);
+  if (d.level === "onTime") return <p className="text-[11px] font-semibold text-brand-700 mt-0.5">On time</p>;
+  if (d.level === "deliveredLate") return <p className="text-[11px] font-bold text-red-700 mt-0.5">{d.label}</p>;
+  return null;
 }

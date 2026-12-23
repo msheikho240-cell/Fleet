@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { BASE_STOP_MINUTES, formatDuration, kmToMiles, routeStats, serviceMinutes, type GeoStop, type LatLng } from "@/lib/route-math";
 import { localDateKey } from "@/lib/dates";
-import { formatMoney } from "@/lib/tracking";
+import { formatDay, formatMoney } from "@/lib/tracking";
+import { dayKeyOf } from "@/lib/due";
 import { api, btnSecondary, btnSuccess, Field, ICON, Icon, inputCls, Modal, Spinner } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import type { Driver, Order, Vehicle } from "./types";
@@ -271,13 +272,15 @@ export default function RoutePlanner({
                 ))}
               </select>
             </Field>
-            <Field label="Delivery date">
+            <Field label="Route date">
               <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} required />
             </Field>
             <Field label="Leaves depot at">
               <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className={inputCls} />
             </Field>
           </div>
+
+          <LateWarning orders={list} routeDay={date} />
 
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-bold text-slate-500">Delivery order · drag to change</p>
@@ -321,6 +324,7 @@ export default function RoutePlanner({
                       <span className="font-semibold text-sm text-slate-900">{order.customerName}</span>
                       <span className="font-mono text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">{order.postcode}</span>
                       {!located && !locating && <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">not on map</span>}
+                      <DueTag scheduledFor={order.scheduledFor} routeDay={date} />
                     </div>
                     <p className="text-xs text-slate-500 truncate">{order.deliveryAddress}</p>
                     {order.services.length > 0 && (
@@ -370,5 +374,43 @@ export default function RoutePlanner({
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** "Due Tue 22 Dec" next to a stop; red when the route runs after that day. */
+export function DueTag({ scheduledFor, routeDay }: { scheduledFor: string | null | undefined; routeDay: string }) {
+  const due = dayKeyOf(scheduledFor);
+  if (!due) return null;
+  const late = due < routeDay;
+  return (
+    <span
+      className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${late ? "bg-red-600 text-white" : due === routeDay ? "bg-brand-50 text-brand-800" : "bg-slate-100 text-slate-600"}`}
+      title={late ? "The route runs after the customer's delivery date" : "Customer's delivery date"}
+    >
+      Due {formatDay(due)}
+    </span>
+  );
+}
+
+/** Warns when some orders on the route were due before the route's day. */
+export function LateWarning({ orders, routeDay }: { orders: { id: string; customerName: string; scheduledFor?: string | null }[]; routeDay: string }) {
+  const late = orders.filter((o) => {
+    const k = dayKeyOf(o.scheduledFor);
+    return k && k < routeDay;
+  });
+  if (!late.length || !routeDay) return null;
+  return (
+    <div className="mb-4 bg-red-50 border border-red-200 text-red-800 rounded-lg px-4 py-3 text-sm" role="alert">
+      <p className="font-bold">
+        {late.length === 1 ? "1 order is" : `${late.length} orders are`} due before {formatDay(routeDay)}
+      </p>
+      <p className="text-xs mt-0.5">
+        {late
+          .slice(0, 4)
+          .map((o) => `${o.customerName} (${formatDay(dayKeyOf(o.scheduledFor)!)})`)
+          .join(", ")}
+        {late.length > 4 ? ` and ${late.length - 4} more` : ""}. Pick an earlier route date, or agree new dates with these customers.
+      </p>
+    </div>
   );
 }

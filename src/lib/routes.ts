@@ -65,6 +65,7 @@ export const ROUTE_ORDER_SELECT = {
   longitude: true,
   deliveredAt: true,
   attempts: true,
+  scheduledFor: true,
   failureReason: true,
   externalRef: true,
   amountToCollect: true,

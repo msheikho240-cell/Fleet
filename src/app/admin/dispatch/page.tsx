@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { formatDay, formatMoney, parsePrefixes, STATUS_LABELS, statusStyle } from "@/lib/tracking";
 import { downloadCsv } from "@/lib/csv";
 import { api, btnPrimary, btnSecondary, EmptyState, ICON, Icon, PageHeader, Spinner, StatusBadge } from "@/components/ui/kit";
@@ -10,10 +10,17 @@ import OrderFormModal from "@/components/dispatch/OrderFormModal";
 import RoutePlanner from "@/components/dispatch/RoutePlanner";
 import AddToRouteModal from "@/components/dispatch/AddToRouteModal";
 import OrderDrawer from "@/components/dispatch/OrderDrawer";
+import DueStrip, { DUE_FILTERS, type DueCounts, type DueFilter } from "@/components/dispatch/DueStrip";
+import { deliveryDue, dueChip, SOON_EDGE, SOON_ROW, weekGroup } from "@/lib/due";
+import { localDateKey } from "@/lib/dates";
 import type { Driver, EditableOrder, Order, Vehicle } from "@/components/dispatch/types";
 
 // "MISSED" = back in Pending after a failed delivery attempt
-const FILTERS = ["", "PENDING", "MISSED", "ASSIGNED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED", "CANCELLED"];
+const FILTER_LABEL = (s: string) => (s === "OPEN" ? "To deliver" : s === "MISSED" ? "Missed" : s ? STATUS_LABELS[s] : "All");
+// History views keep newest first; every other view is arranged by delivery date, week by week
+const byWeek = (status: string) => !["DELIVERED", "CANCELLED"].includes(status);
+// "OPEN" = still to deliver (everything except delivered and cancelled); the default view
+const FILTERS = ["OPEN", "", "PENDING", "MISSED", "ASSIGNED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED", "CANCELLED"];
 const PLANNABLE = ["PENDING", "FAILED"];
 
 export default function DispatchPage() {
@@ -23,7 +30,11 @@ export default function DispatchPage() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [prefixes, setPrefixes] = useState<string[]>(["DXP"]);
   const [total, setTotal] = useState(0);
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("OPEN");
+  // Delivery-date filter (from the "Plan these first" strip) and sort
+  const [dueFilter, setDueFilter] = useState<DueFilter>("");
+  const [dueCounts, setDueCounts] = useState<DueCounts | null>(null);
+  const [ready, setReady] = useState(false);
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [loading, setLoading] = useState(true);
@@ -32,27 +43,66 @@ export default function DispatchPage() {
   const [editing, setEditing] = useState<EditableOrder | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
 
+  // Links from the Overview page: /admin/dispatch?due=late
+  useEffect(() => {
+    const d = new URLSearchParams(window.location.search).get("due") as DueFilter | null;
+    if (d && DUE_FILTERS.includes(d)) setDueFilter(d);
+    setReady(true);
+  }, []);
+
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query.trim()), 300);
     return () => clearTimeout(t);
   }, [query]);
 
   const fetchOrders = useCallback(async () => {
+    if (!ready) return;
     setLoading(true);
     const params = new URLSearchParams({ limit: "200" });
     if (statusFilter) params.set("status", statusFilter);
     if (debounced) params.set("q", debounced);
+    if (dueFilter) params.set("due", dueFilter);
+    if (byWeek(statusFilter)) params.set("sort", "due");
     try {
-      const data = await api<{ orders: Order[]; total: number; counts: Record<string, number> }>(`/api/orders?${params}`);
+      const data = await api<{ orders: Order[]; total: number; counts: Record<string, number>; dueCounts?: DueCounts }>(`/api/orders?${params}`);
       setOrders(data.orders);
       setTotal(data.total);
       setCounts(data.counts || {});
+      if (data.dueCounts) setDueCounts(data.dueCounts);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Could not load orders", "error");
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, debounced]);
+  }, [statusFilter, debounced, dueFilter, ready]);
+
+  const pickDue = (f: DueFilter) => {
+    setDueFilter(f);
+    setSelected([]);
+    // Keep the address bar in step so a refresh keeps the filter
+    const url = new URL(window.location.href);
+    if (f) url.searchParams.set("due", f);
+    else url.searchParams.delete("due");
+    window.history.replaceState(null, "", url);
+  };
+
+  const today = localDateKey();
+
+  // Week headings: This week, Next week, Week of …, No delivery date
+  const weeks = useMemo(() => {
+    const map = new Map<string, { key: string; title: string; range: string; count: number; unplanned: string[] }>();
+    if (!byWeek(statusFilter)) return map;
+    const byKey = new Map<string, { key: string; title: string; range: string; count: number; unplanned: string[] }>();
+    for (const o of orders) {
+      const g = weekGroup(o.scheduledFor ? o.scheduledFor.slice(0, 10) : null, today);
+      const entry = byKey.get(g.key) || { ...g, count: 0, unplanned: [] };
+      entry.count++;
+      if (PLANNABLE.includes(o.status)) entry.unplanned.push(o.id);
+      byKey.set(g.key, entry);
+      map.set(o.id, entry);
+    }
+    return map;
+  }, [orders, statusFilter, today]);
 
   useEffect(() => {
     fetchOrders();
@@ -79,6 +129,7 @@ export default function DispatchPage() {
         trackingNumber: o.trackingNumber,
         reference: o.externalRef || "",
         status: STATUS_LABELS[o.status] || o.status,
+        deliveryDate: o.scheduledFor ? o.scheduledFor.slice(0, 10) : "",
         customerName: o.customerName,
         customerPhone: o.customerPhone || "",
         customerEmail: o.customerEmail || "",
@@ -106,7 +157,7 @@ export default function DispatchPage() {
     <div className={`p-4 sm:p-6 lg:p-8 animate-fade-in ${selected.length ? "pb-28" : ""}`}>
       <PageHeader
         title="Dispatch Centre"
-        subtitle={`${total} order${total === 1 ? "" : "s"}${statusFilter ? ` · ${STATUS_LABELS[statusFilter]}` : ""} · ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}`}
+        subtitle={`${total} order${total === 1 ? "" : "s"}${statusFilter ? ` · ${FILTER_LABEL(statusFilter)}` : ""} · ${new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}`}
         actions={
           <>
             <button onClick={() => setModal("import")} className={btnSecondary}>
@@ -134,7 +185,7 @@ export default function DispatchPage() {
           return (
             <button
               key={s.label}
-              onClick={() => setStatusFilter(active ? "" : s.filter)}
+              onClick={() => setStatusFilter(active ? "OPEN" : s.filter)}
               aria-pressed={active}
               className={`relative overflow-hidden bg-white text-left rounded-xl p-4 sm:p-5 border transition-colors ${active ? "border-ink" : "border-slate-200 hover:border-slate-300"}`}
             >
@@ -162,24 +213,27 @@ export default function DispatchPage() {
         </div>
         <div className="flex gap-2 overflow-x-auto pb-1 -mx-4 px-4 sm:mx-0 sm:px-0">
           {FILTERS.map((s) => {
-            const style = s === "MISSED" ? statusStyle("FAILED") : s ? statusStyle(s) : null;
+            const style = s === "MISSED" ? statusStyle("FAILED") : s && s !== "OPEN" ? statusStyle(s) : null;
             const active = statusFilter === s;
             return (
               <button
                 key={s || "all"}
+                aria-pressed={active}
                 onClick={() => setStatusFilter(s)}
                 className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                   active ? "bg-brand-600 text-white shadow-glow" : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
                 }`}
               >
                 {style && !active && <span className={`w-2 h-2 rounded-full ${style.dot}`} />}
-                {s === "MISSED" ? "Missed" : s ? STATUS_LABELS[s] : "All"}
+                {FILTER_LABEL(s)}
                 {s && counts[s] ? <span className={active ? "text-brand-100" : "text-slate-400"}>{counts[s]}</span> : null}
               </button>
             );
           })}
         </div>
       </div>
+
+      {dueCounts && <DueStrip counts={dueCounts} active={dueFilter} onPick={pickDue} />}
 
       {/* Selection bar */}
       {selected.length > 0 && (
@@ -218,9 +272,18 @@ export default function DispatchPage() {
                     className="rounded-md border-slate-300 text-brand-600 focus:ring-brand-500"
                   />
                 </th>
-                {["Tracking", "Order no.", "Customer", "Item & services", "Address", "Value", "Status", "Driver", ""].map((h) => (
-                  <th key={h} className="px-2.5 py-3.5 text-left font-semibold text-slate-500 text-xs">
-                    {h}
+                {["Tracking", "Order no.", "Customer", "Item & services", "Address", "Value", "Delivery", "Status", "Driver", ""].map((h) => (
+                  <th key={h} className="px-2.5 py-3.5 text-left font-semibold text-slate-500 text-xs" aria-sort={h === "Delivery" && byWeek(statusFilter) ? "ascending" : undefined}>
+                    {h === "Delivery" && byWeek(statusFilter) ? (
+                      <span className="inline-flex items-center gap-1 text-ink" title="Arranged by delivery date, soonest first">
+                        Delivery
+                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} aria-hidden="true">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14m0 0l-5-5m5 5l5-5" />
+                        </svg>
+                      </span>
+                    ) : (
+                      h
+                    )}
                   </th>
                 ))}
               </tr>
@@ -228,35 +291,62 @@ export default function DispatchPage() {
             <tbody>
               {loading && orders.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-16 text-center">
+                  <td colSpan={11} className="p-16 text-center">
                     <Spinner className="w-8 h-8 text-brand-500 mx-auto" />
                   </td>
                 </tr>
               ) : orders.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-0">
+                  <td colSpan={11} className="p-0">
                     <div className="py-4">
                       <EmptyState
                         icon={ICON.search}
-                        title={debounced || statusFilter ? "No orders match" : "No orders yet"}
-                        text={debounced || statusFilter ? "Try a different search or filter." : "Create an order, import a CSV, or connect your shop with the API (Settings → API)."}
+                        title={debounced || dueFilter || (statusFilter && statusFilter !== "OPEN") ? "No orders match" : statusFilter === "OPEN" ? "Nothing left to deliver" : "No orders yet"}
+                        text={debounced || statusFilter || dueFilter ? "Try a different search or filter." : "Create an order, import a CSV, or connect your shop with the API (Settings → API)."}
                       />
                     </div>
                   </td>
                 </tr>
               ) : (
-                orders.map((order) => {
+                orders.map((order, idx) => {
                   const canPlan = PLANNABLE.includes(order.status);
+                  const group = weeks.get(order.id);
+                  const newGroup = group && (idx === 0 || weeks.get(orders[idx - 1].id)?.key !== group.key);
                   const value = (order.sellingPrice || 0) + order.services.reduce((a, s) => a + s.price, 0);
+                  const due = deliveryDue(order, today);
                   return (
+                    <Fragment key={order.id}>
+                    {newGroup && group && (
+                      <tr className="bg-white">
+                        <td colSpan={11} className="px-4 pt-6 pb-2.5 border-b-2 border-ink/80">
+                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                            <h3 className="text-lg font-extrabold text-ink">{group.title}</h3>
+                            {group.range && <span className="text-sm font-medium text-slate-500">{group.range}</span>}
+                            <span className="text-sm text-slate-500">
+                              {group.count} order{group.count === 1 ? "" : "s"}
+                              {group.unplanned.length ? `, ${group.unplanned.length} not on a route` : ""}
+                            </span>
+                            {group.unplanned.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setSelected((prev) => Array.from(new Set([...prev, ...group.unplanned])))}
+                                className="ml-auto text-xs font-semibold text-brand-700 hover:text-brand-800 hover:underline"
+                              >
+                                Select the {group.unplanned.length} not on a route
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
                     <tr
                       key={order.id}
                       onClick={() => setOpenId(order.id)}
                       className={`border-b border-slate-100 last:border-0 cursor-pointer transition-colors ${
-                        selected.includes(order.id) ? "bg-brand-50/50" : "hover:bg-slate-50/70"
+                        selected.includes(order.id) ? "bg-brand-50/50" : due.soon ? SOON_ROW : "hover:bg-slate-50/70"
                       } ${loading ? "opacity-60" : ""}`}
                     >
-                      <td className="px-2.5 py-3.5" onClick={(e) => e.stopPropagation()}>
+                      <td className={`px-2.5 py-3.5 ${due.soon ? SOON_EDGE : ""}`} onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           checked={selected.includes(order.id)}
@@ -310,13 +400,20 @@ export default function DispatchPage() {
                           )
                         ) : null}
                       </td>
-                      <td className="px-2.5 py-3.5">
-                        <StatusBadge status={order.status} />
-                        {order.status === "PENDING" && order.scheduledFor && (
-                          <p className="text-[11px] font-semibold text-blue-700 mt-1 max-w-[140px]">
-                            {order.attempts > 0 ? "Rebooked" : "Booked"} for {formatDay(order.scheduledFor)}
+                      <td className="px-2.5 py-3.5 whitespace-nowrap">
+                        {due.dueKey ? (
+                          <p className="text-sm font-semibold text-slate-800">{formatDay(due.dueKey)}</p>
+                        ) : (
+                          <p className="text-xs text-slate-400">No date</p>
+                        )}
+                        {due.dueKey && due.label && (
+                          <p className={`w-fit mt-1 text-[11px] font-bold rounded px-1.5 py-0.5 ${dueChip(due)} ${!due.soon && ["later", "onTime", "deliveredLate"].includes(due.level) ? "!px-0 !py-0 font-semibold" : ""}`}>
+                            {due.label}
                           </p>
                         )}
+                      </td>
+                      <td className="px-2.5 py-3.5">
+                        <StatusBadge status={order.status} />
                         {["FAILED", "CANCELLED"].includes(order.status) && order.failureReason && (
                           <p className="text-[11px] text-slate-500 mt-1 max-w-[150px] truncate" title={order.failureReason}>
                             {order.failureReason}
@@ -363,6 +460,7 @@ export default function DispatchPage() {
                         </button>
                       </td>
                     </tr>
+                    </Fragment>
                   );
                 })
               )}
@@ -377,7 +475,7 @@ export default function DispatchPage() {
       {editing && <OrderFormModal order={editing} prefixes={prefixes} onClose={() => setEditing(null)} onSaved={fetchOrders} />}
       {modal === "addToRoute" && (
         <AddToRouteModal
-          orderIds={selected}
+          orders={selectedOrders}
           onClose={() => setModal(null)}
           onDone={() => {
             setSelected([]);

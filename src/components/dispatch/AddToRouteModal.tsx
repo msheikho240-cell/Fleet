@@ -5,6 +5,7 @@ import { localDateKey } from "@/lib/dates";
 import { isDone } from "@/lib/tracking";
 import { api, btnPrimary, btnSecondary, ICON, inputCls, Modal, Spinner } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
+import { LateWarning } from "./RoutePlanner";
 
 interface RouteRow {
   id: string;
@@ -18,7 +19,16 @@ interface RouteRow {
 }
 
 /** Put the selected Pending orders at the end of a route that already exists. */
-export default function AddToRouteModal({ orderIds, onClose, onDone }: { orderIds: string[]; onClose: () => void; onDone: () => void }) {
+export default function AddToRouteModal({
+  orders,
+  onClose,
+  onDone,
+}: {
+  orders: { id: string; customerName: string; scheduledFor: string | null }[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const orderIds = orders.map((o) => o.id);
   const [date, setDate] = useState(localDateKey());
   const [routes, setRoutes] = useState<RouteRow[] | null>(null);
   const [chosen, setChosen] = useState("");
@@ -54,6 +64,8 @@ export default function AddToRouteModal({ orderIds, onClose, onDone }: { orderId
           Routes on
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={`${inputCls} !w-auto`} />
         </label>
+
+        <LateWarning orders={orders} routeDay={date} />
 
         {!routes ? (
           <div className="py-8 flex justify-center">

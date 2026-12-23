@@ -29,6 +29,7 @@ export function publicOrder(
     services?: { name: string; price: number }[];
     events?: { status: string; note: string | null; createdAt: Date }[];
     route?: { date: Date } | null;
+    scheduledFor?: Date | null;
   },
   baseUrl: string
 ) {
@@ -53,6 +54,8 @@ export function publicOrder(
         }
       : null,
     services: o.services?.map((s) => ({ name: s.name, price: s.price })) || [],
+    // The customer's delivery date (YYYY-MM-DD), and the day it's actually planned on a route
+    deliveryDate: o.scheduledFor ? o.scheduledFor.toISOString().slice(0, 10) : null,
     scheduledDate: o.route?.date ?? null,
     stopNumber: o.deliverySequence,
     proof: o.deliveredAt

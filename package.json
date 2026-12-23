@@ -13,7 +13,8 @@
     "lint": "next lint",
     "db:reset-orders": "tsx prisma/reset-orders.ts",
     "db:sync-collect": "tsx prisma/sync-collect.ts",
-    "db:rename-logins": "tsx prisma/rename-logins.ts"
+    "db:rename-logins": "tsx prisma/rename-logins.ts",
+    "db:demo-dates": "tsx prisma/demo-dates.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",

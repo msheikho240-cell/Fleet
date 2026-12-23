@@ -167,7 +167,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
       if (toAdd.length) {
         const claimed = await tx.order.updateMany({
           where: { id: { in: toAdd }, companyId, status: { in: PLANNABLE } },
-          data: { status: newStatus, routeId: route.id, driverId: driver.id, scheduledFor: null, outForDeliveryAt: null },
+          data: { status: newStatus, routeId: route.id, driverId: driver.id, outForDeliveryAt: null },
         });
         if (claimed.count !== toAdd.length) throw new Error("ORDERS_TAKEN");
       }

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { BASE_STOP_MINUTES, formatDuration, kmToMiles, routeStats, serviceMinutes, type LatLng } from "@/lib/route-math";
 import { localDateKey } from "@/lib/dates";
+import { DueTag, LateWarning } from "./RoutePlanner";
 import { formatMoney, isDone, STATUS_LABELS } from "@/lib/tracking";
 import { api, btnPrimary, btnSecondary, Field, ICON, Icon, inputCls, Modal, Spinner, StatusBadge } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
@@ -27,6 +28,7 @@ interface Stop {
   latitude?: number | null;
   longitude?: number | null;
   services: { name: string; price: number }[];
+  scheduledFor?: string | null;
 }
 
 interface RouteData {
@@ -72,7 +74,7 @@ export default function RouteEditor({ routeId, onClose, onSaved }: { routeId: st
       api<{ route: RouteData & { vehicle: { registration: string } | null }; depot: LatLng | null }>(`/api/routes/${routeId}`),
       api<{ drivers: Driver[] }>("/api/drivers"),
       api<{ vehicles: Vehicle[] }>("/api/vehicles"),
-      api<{ orders: Stop[] }>("/api/orders?status=PENDING&limit=300"),
+      api<{ orders: Stop[] }>("/api/orders?status=PENDING&limit=300&sort=due"),
     ])
       .then(([r, d, v, p]) => {
         setRoute(r.route);
@@ -239,7 +241,7 @@ export default function RouteEditor({ routeId, onClose, onSaved }: { routeId: st
             <Field label="Route name">
               <input value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
             </Field>
-            <Field label="Day">
+            <Field label="Route date">
               <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
             </Field>
             <Field label="Driver">
@@ -262,6 +264,7 @@ export default function RouteEditor({ routeId, onClose, onSaved }: { routeId: st
               </select>
             </Field>
           </div>
+          <LateWarning orders={stops} routeDay={date} />
           {driverId !== route.driver.id && (
             <p className="text-sm bg-signal-100 border border-signal-300 rounded-lg px-3 py-2">
               The open stops move to {drivers.find((d) => d.id === driverId)?.name}. Finished stops stay with {route.driver.name}.
@@ -323,6 +326,7 @@ export default function RouteEditor({ routeId, onClose, onSaved }: { routeId: st
                           <span className="font-semibold text-sm text-slate-900">{o.customerName}</span>
                           <span className="font-mono text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">{o.postcode}</span>
                           {isNew && <span className="text-[10px] font-bold text-brand-700">New</span>}
+                          <DueTag scheduledFor={o.scheduledFor} routeDay={date} />
                           {o.amountToCollect ? <span className="text-[10px] font-bold bg-signal-100 text-signal-700 px-1.5 py-0.5 rounded">Collect {formatMoney(o.amountToCollect)}</span> : null}
                         </div>
                         <p className="text-xs text-slate-500 truncate">{o.description || o.deliveryAddress}</p>
@@ -387,7 +391,8 @@ export default function RouteEditor({ routeId, onClose, onSaved }: { routeId: st
                       />
                       <span className="flex-1 min-w-0">
                         <span className="text-sm font-semibold text-slate-900">{o.customerName}</span>{" "}
-                        <span className="font-mono text-[10px] text-slate-500">{o.postcode}</span>
+                        <span className="font-mono text-[10px] text-slate-500">{o.postcode}</span>{" "}
+                        <DueTag scheduledFor={o.scheduledFor} routeDay={date} />
                         <span className="block text-xs text-slate-500 truncate">
                           {o.trackingNumber}
                           {o.externalRef ? ` · No. ${o.externalRef}` : ""}

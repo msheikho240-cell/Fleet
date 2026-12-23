@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { AVAILABLE_SERVICES, normaliseServiceName } from "@/lib/tracking";
+import { AVAILABLE_SERVICES, formatDay, normaliseServiceName } from "@/lib/tracking";
+import { dayKeyFromToday, dayKeyOf } from "@/lib/due";
 import { api, btnPrimary, btnSecondary, Field, ICON, Icon, inputCls, Modal } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
 import type { EditableOrder } from "./types";
@@ -34,6 +35,7 @@ export default function OrderFormModal({
     sellingPrice: order?.sellingPrice != null ? String(order.sellingPrice) : "",
     notes: order?.notes || "",
     externalRef: order?.externalRef || "",
+    deliveryDate: dayKeyOf(order?.scheduledFor) || "",
     prefix: prefixes[0] || "DXP",
   });
   // Once the driver has taken the money, the price is history
@@ -74,6 +76,7 @@ export default function OrderFormModal({
       notes: form.notes.trim() || (editing ? null : undefined),
       ...(paymentLocked ? {} : { sellingPrice: form.sellingPrice ? parseFloat(form.sellingPrice) : editing ? null : undefined }),
       externalRef: form.externalRef.trim() || (editing ? null : undefined),
+      scheduledFor: form.deliveryDate || null,
       services: services
         .filter((s) => s.name.trim())
         .map((s) => ({ name: s.name.trim(), price: parseFloat(s.price) || 0 })),
@@ -162,6 +165,35 @@ export default function OrderFormModal({
           <Field label="Your order number" hint="Optional — from your shop or invoice">
             <input value={form.externalRef} onChange={set("externalRef")} className={inputCls} />
           </Field>
+          <div>
+            <Field label="Delivery date" hint="The day the customer expects it">
+              <input type="date" value={form.deliveryDate} onChange={set("deliveryDate")} className={inputCls} />
+            </Field>
+            <div className="flex flex-wrap gap-1.5 mt-1.5">
+              {[
+                { label: "Today", n: 0 },
+                { label: "Tomorrow", n: 1 },
+                { label: "In 3 days", n: 3 },
+                { label: "In a week", n: 7 },
+              ].map((q) => {
+                const key = dayKeyFromToday(q.n);
+                const on = form.deliveryDate === key;
+                return (
+                  <button
+                    key={q.label}
+                    type="button"
+                    onClick={() => setForm({ ...form, deliveryDate: key })}
+                    aria-pressed={on}
+                    title={formatDay(key)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold border ${on ? "bg-ink text-white border-ink" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                  >
+                    {q.label}
+                  </button>
+                );
+              })}
+            </div>
+            {!form.deliveryDate && <p className="text-[11px] text-amber-700 mt-1">Without a date this order can&apos;t be flagged when it&apos;s running late.</p>}
+          </div>
           {!editing && (
             <>
               {prefixes.length > 1 && (

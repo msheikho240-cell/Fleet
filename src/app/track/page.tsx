@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { formatTime, timeAgo } from "@/lib/dates";
+import { formatTime, localDateKey, timeAgo } from "@/lib/dates";
 import { collectBreakdown, formatMoney } from "@/lib/tracking";
 import { ICON, Icon, Spinner, Stars } from "@/components/ui/kit";
 import type { MapLine, MapMarker } from "@/components/map/LiveMap";
@@ -100,7 +100,8 @@ function headline(r: TrackResult): { title: string; sub: string } {
           : "We'll update this page when the van sets off",
       };
     default:
-      if (order.scheduledFor) {
+      // A delivery date that has already passed isn't a promise any more
+      if (order.scheduledFor && order.scheduledFor.slice(0, 10) >= localDateKey()) {
         return {
           title: order.attempts > 0 ? "Delivery rebooked" : "Delivery booked",
           sub: `For ${new Date(order.scheduledFor).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. We'll update this page when the van sets off.`,

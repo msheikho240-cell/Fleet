@@ -6,6 +6,8 @@ import { collectAmount, isValidTrackingNumber, parseServicesCell } from "@/lib/t
 import { checkOrderAllowance, companyPrefixes, uniqueTrackingNumber } from "@/lib/company";
 import { geocodePostcodes, normalisePostcode } from "@/lib/geo";
 import { logEvents } from "@/lib/events";
+import { parseLocalDate } from "@/lib/dates";
+import { parseDateCell } from "@/lib/due";
 
 type Row = Record<string, string | undefined>;
 
@@ -25,6 +27,8 @@ const ALIASES: Record<string, string[]> = {
   externalRef: ["externalref", "reference", "ref", "ordernumber", "orderno", "orderid", "order"],
   prefix: ["prefix"],
   weight: ["weight", "weightkg"],
+  // The day the customer expects it. Not plain "date": shops use that for the day the order was placed
+  deliveryDate: ["deliverydate", "deliveryday", "delivery", "duedate", "due", "deliverby", "deliverybydate", "scheduledfor", "scheduleddate", "bookeddate", "requesteddate", "requesteddeliverydate"],
 };
 
 function pick(row: Row, field: string): string {
@@ -46,7 +50,8 @@ function money(v: string): number | null {
  * POST /api/orders/import
  * Bulk import orders. Expected JSON body: { orders: [ { customerName, deliveryAddress, postcode, ... } ] }
  * Optional columns: sellingPrice (what the driver collects at the door; empty or 0 = paid),
- * services ("Assembly / Fitting:30;Removal of Old Item:20"), notes, customerEmail, customerPhone.
+ * services ("Assembly / Fitting:30;Removal of Old Item:20"), notes, customerEmail, customerPhone,
+ * deliveryDate (23/12/2026 or 2026-12-23).
  * The driver collects sellingPrice + service fees.
  */
 export async function POST(req: NextRequest) {
@@ -129,6 +134,12 @@ export async function POST(req: NextRequest) {
     const prefix = prefixes.includes(wantedPrefix) ? wantedPrefix : prefixes[0];
     const given = pick(row, "trackingNumber").toUpperCase();
     const services = parseServicesCell(pick(row, "services"));
+    const rawDate = pick(row, "deliveryDate");
+    const deliveryDate = parseDateCell(rawDate);
+    if (rawDate && !deliveryDate) {
+      errors.push({ row: i + 2, error: `Delivery date "${rawDate.slice(0, 20)}" not understood. Use 23/12/2026 or 2026-12-23` });
+      continue;
+    }
     const weight = parseFloat(pick(row, "weight"));
 
     try {
@@ -151,6 +162,7 @@ export async function POST(req: NextRequest) {
           sellingPrice: money(pick(row, "sellingPrice")),
           amountToCollect: collectAmount(money(pick(row, "sellingPrice")), services),
           services: services.length ? { create: services } : undefined,
+          scheduledFor: deliveryDate ? parseLocalDate(deliveryDate) : null,
         },
         select: { id: true },
       });

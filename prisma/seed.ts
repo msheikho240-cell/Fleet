@@ -99,8 +99,19 @@ async function main() {
     { customerName: "David Taylor", deliveryAddress: "5 Mill End, Long Crendon", postcode: "HP18 9BG", description: "King size bed frame", trackingNumber: "JO-10000005", sellingPrice: 479, services: [{ name: "Assembly / Fitting", price: 40 }] },
   ];
 
+  // Demo delivery dates so the "Plan these first" colours show: late, today, tomorrow, in 2 days, in 5 days
+  const dayFromToday = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    d.setHours(12, 0, 0, 0);
+    return d;
+  };
+  const demoDays = [-1, 0, 1, 2, 5];
+
   let created = 0;
+  let i = -1;
   for (const { services, ...o } of sampleOrders) {
+    i++;
     // Older installs used DXP- for the same demo orders
     const exists = await prisma.order.findFirst({
       where: { trackingNumber: { in: [o.trackingNumber, o.trackingNumber.replace(/^JO-/, "DXP-")] } },
@@ -112,6 +123,7 @@ async function main() {
         // Item price + service fees is what the driver collects at the door
         amountToCollect: o.sellingPrice + (services?.reduce((t, x) => t + x.price, 0) || 0) || null,
         companyId: company.id,
+        scheduledFor: dayFromToday(demoDays[i % demoDays.length]),
         services: services?.length ? { create: services } : undefined,
         events: { create: { status: "PENDING", note: "Order received" } },
       },

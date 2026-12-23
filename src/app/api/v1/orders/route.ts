@@ -8,6 +8,7 @@ import { logEvents } from "@/lib/events";
 import { collectAmount, normaliseServiceName, ORDER_STATUSES } from "@/lib/tracking";
 import { baseUrlFrom, publicOrder } from "@/lib/public-order";
 import { z } from "zod";
+import { parseLocalDate } from "@/lib/dates";
 
 const orderSchema = z.object({
   customerName: z.string().trim().min(1).max(120),
@@ -24,6 +25,8 @@ const orderSchema = z.object({
   reference: z.string().trim().max(100).optional(),
   prefix: z.string().trim().max(5).optional(),
   services: z.array(z.object({ name: z.string().trim().min(1).max(60), price: z.number().min(0).default(0) })).max(10).optional(),
+  /** The day the customer expects it: YYYY-MM-DD */
+  deliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional(),
 });
 
 const bodySchema = z.union([orderSchema, z.object({ orders: z.array(orderSchema).min(1).max(100) })]);
@@ -98,6 +101,7 @@ export async function POST(req: NextRequest) {
         // Item price + service fees = what the driver collects
         amountToCollect: collectAmount(item.sellingPrice, item.services),
         weight: item.weight ?? null,
+        scheduledFor: item.deliveryDate ? parseLocalDate(item.deliveryDate) : null,
         services: item.services?.length ? { create: item.services.map((s) => ({ ...s, name: normaliseServiceName(s.name) })) } : undefined,
       },
       include: INCLUDE,

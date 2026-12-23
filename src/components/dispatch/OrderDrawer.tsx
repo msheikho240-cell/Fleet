@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { collectBreakdown, formatDay, formatMoney, paymentMethodLabel, STATUS_LABELS, statusStyle, trackingUrl } from "@/lib/tracking";
-import { localDateKey } from "@/lib/dates";
+import { deliveryDue, dayKeyOf, dueChip } from "@/lib/due";
 import ChangeStatusModal from "./ChangeStatusModal";
 import { api, btnDanger, btnPrimary, btnSecondary, ICON, Icon, Spinner, StatusBadge, Stars } from "@/components/ui/kit";
 import { toast } from "@/components/ui/Toast";
@@ -240,6 +240,9 @@ export default function OrderDrawer({
                 </div>
               </section>
 
+              {/* Delivery date: the day the customer expects it */}
+              <DeliveryDate order={order} busy={busy} onChange={(key) => patch({ scheduledFor: key || null }, key ? `Delivery date set to ${formatDay(key)}` : "Delivery date removed")} />
+
               {/* Route */}
               {order.route && (
                 <section className="flex items-center gap-3 text-sm bg-brand-50/60 border border-brand-100 rounded-lg px-4 py-3">
@@ -359,29 +362,6 @@ export default function OrderDrawer({
                 </section>
               )}
 
-              {/* Delivery day for orders waiting to be planned */}
-              {order.status === "PENDING" && (
-                <section className="flex items-center justify-between gap-3 text-sm border border-slate-200 rounded-lg px-4 py-3">
-                  <div>
-                    <p className="font-semibold text-slate-800">Delivery day</p>
-                    <p className="text-xs text-slate-500">
-                      {order.scheduledFor ? `${order.attempts > 0 ? "Rebooked" : "Booked"} for ${formatDay(order.scheduledFor)}` : "Any day"}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="date"
-                      min={localDateKey()}
-                      value={order.scheduledFor ? localDateKey(new Date(order.scheduledFor)) : ""}
-                      onChange={(e) => patch({ scheduledFor: e.target.value || null }, e.target.value ? `Booked for ${formatDay(e.target.value)}` : "Delivery day cleared")}
-                      disabled={busy}
-                      className="px-2.5 py-1.5 border border-slate-200 rounded-lg text-sm"
-                      aria-label="Delivery day"
-                    />
-                  </div>
-                </section>
-              )}
-
               {order.rating && (
                 <section className="bg-amber-50/60 border border-amber-100 rounded-lg px-4 py-3">
                   <Stars value={order.rating} />
@@ -486,5 +466,52 @@ export default function OrderDrawer({
         />
       )}
     </div>
+  );
+}
+
+function DeliveryDate({ order, busy, onChange }: { order: FullOrder; busy: boolean; onChange: (key: string) => void }) {
+  const due = deliveryDue(order);
+  const editable = !["DELIVERED", "CANCELLED"].includes(order.status);
+  if (!editable && !due.dueKey) return null;
+  const routeDay = dayKeyOf(order.route?.date);
+
+  let advice = "";
+  if (due.level === "plannedLate" && routeDay) advice = `${order.route?.name} runs ${formatDay(routeDay)}, after this date. Move it to an earlier route, or agree a new date with the customer.`;
+  else if (due.level === "late" && ["PENDING", "FAILED"].includes(order.status)) advice = "Put it on the next route, or agree a new date with the customer.";
+  else if (due.level === "late") advice = "It's on a route but the date has passed. Let the customer know.";
+  else if (due.level === "today") advice = "Not on a route yet. Plan it today.";
+  else if (due.level === "tomorrow") advice = "Not on a route yet. Plan it for tomorrow.";
+  else if (due.level === "soon") advice = "Not on a route yet. Plan it in the next few days.";
+  else if (due.level === "none") advice = "Set a date so this order gets flagged if it runs late.";
+
+  return (
+    <section
+      className={`text-sm border rounded-lg px-4 py-3 ${due.soon ? "bg-signal-100/60 border-signal-300" : due.level === "plannedLate" ? "bg-red-50 border-red-200" : "border-slate-200"}`}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-slate-500">Delivery date</p>
+          <p className="flex flex-wrap items-center gap-2 mt-0.5">
+            <span className="font-bold text-slate-900">{due.dueKey ? formatDay(due.dueKey) : "Not set"}</span>
+            {due.label && due.level !== "none" && (
+              <span className={`text-[11px] font-bold rounded px-1.5 py-0.5 ${dueChip(due)}`}>
+                {order.status === "DELIVERED" ? `Delivered ${due.label.toLowerCase()}` : due.label}
+              </span>
+            )}
+          </p>
+        </div>
+        {editable && (
+          <input
+            type="date"
+            value={due.dueKey || ""}
+            onChange={(e) => onChange(e.target.value)}
+            disabled={busy}
+            className="px-2.5 py-1.5 border border-slate-200 bg-white rounded-lg text-sm"
+            aria-label="Change delivery date"
+          />
+        )}
+      </div>
+      {advice && editable && <p className={`text-xs mt-1.5 ${due.level === "plannedLate" ? "text-red-800" : "text-slate-700"}`}>{advice}</p>}
+    </section>
   );
 }

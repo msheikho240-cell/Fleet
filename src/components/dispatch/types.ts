@@ -23,7 +23,7 @@ export interface Order {
   latitude: number | null;
   longitude: number | null;
   driver: { name: string } | null;
-  route: { name: string } | null;
+  route: { name: string; date?: string } | null;
   services: OrderService[];
   deliveredAt: string | null;
   failureReason: string | null;
@@ -56,5 +56,5 @@ export interface Vehicle {
 /** The fields the edit form needs. */
 export type EditableOrder = Pick<
   Order,
-  "id" | "trackingNumber" | "customerName" | "deliveryAddress" | "postcode" | "description" | "customerEmail" | "customerPhone" | "sellingPrice" | "notes" | "externalRef" | "amountToCollect" | "paymentCollectedAt"
+  "id" | "trackingNumber" | "customerName" | "deliveryAddress" | "postcode" | "description" | "customerEmail" | "customerPhone" | "sellingPrice" | "notes" | "externalRef" | "amountToCollect" | "paymentCollectedAt" | "scheduledFor"
 > & { services?: { name: string; price: number }[] };

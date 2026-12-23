@@ -8,6 +8,7 @@ import { formatDuration, kmToMiles } from "@/lib/route-math";
 import { isLive, timeAgo } from "@/lib/dates";
 import { api, btnPrimary, ICON, Icon, PageHeader, PageLoader, Stars } from "@/components/ui/kit";
 import type { DailyPoint } from "@/components/charts/DailyBars";
+import DueStrip, { type DueCounts } from "@/components/dispatch/DueStrip";
 
 const DailyBars = dynamic(() => import("@/components/charts/DailyBars"), { ssr: false });
 const RevenueArea = dynamic(() => import("@/components/charts/RevenueArea"), { ssr: false });
@@ -100,6 +101,13 @@ export default function OverviewPage() {
   const [days, setDays] = useState(30);
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState("");
+  const [dueCounts, setDueCounts] = useState<DueCounts | null>(null);
+
+  useEffect(() => {
+    api<{ dueCounts?: DueCounts }>("/api/orders?limit=1")
+      .then((d) => d.dueCounts && setDueCounts(d.dueCounts))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     setError("");
@@ -153,6 +161,8 @@ export default function OverviewPage() {
           ))}
         </div>
       </div>
+
+      {dueCounts && <DueStrip counts={dueCounts} />}
 
       {empty && (
         <div className="bg-white border border-dashed border-brand-200 rounded-xl p-6 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">

@@ -440,6 +440,7 @@ function ApiTab({ data }: { data: CompanyData }) {
     "postcode": "HP20 1SQ",
     "description": "3-seater sofa bed",
     "sellingPrice": 649,
+    "deliveryDate": "2026-12-29",
     "services": [{ "name": "Assembly / Fitting", "price": 35 }]
   }'`}</Code>
           <p className="text-xs text-slate-500 mt-2">
@@ -471,6 +472,7 @@ function ApiTab({ data }: { data: CompanyData }) {
               <li>sellingPrice + service prices: what the driver collects at the door (leave out or 0 if paid); weight</li>
               <li>services: [{`{ name, price }`}]</li>
               <li>reference: your own order number</li>
+              <li>deliveryDate: the day the customer expects it, YYYY-MM-DD</li>
             </ul>
           </div>
           <div>

@@ -178,7 +178,7 @@ export async function POST(req: NextRequest) {
             status: "ASSIGNED",
             deliverySequence: item.deliverySequence,
             // keep failureReason: on a second attempt the driver sees what went wrong last time
-            scheduledFor: null,
+            // keep scheduledFor: it's the customer's delivery date, used to spot late planning
             outForDeliveryAt: null,
           },
         });
