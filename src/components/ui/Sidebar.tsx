@@ -28,13 +28,12 @@ const ICONS: Record<string, string> = {
 };
 
 export function LogoMark({ className = "w-10 h-10" }: { className?: string }) {
-  // Road-sign style mark: a route with a stop, on number-plate yellow
   return (
-    <div className={`${className} bg-signal-400 rounded-lg flex items-center justify-center flex-shrink-0`}>
-      <svg className="w-[60%] h-[60%] text-ink" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M4 19c4 0 4-6 8-6s4-6 8-6" />
-        <circle cx="4" cy="19" r="1.6" fill="currentColor" />
-        <circle cx="20" cy="7" r="2.4" fill="currentColor" stroke="none" />
+    <div className={`${className} flex-shrink-0`} aria-hidden="true">
+      <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full">
+        <path d="M20 3C13.37 3 8 8.37 8 15c0 8.5 12 22 12 22s12-13.5 12-22c0-6.63-5.37-12-12-12z" fill="#0b7a5c"/>
+        <circle cx="20" cy="15" r="6.5" fill="#0e1b2a"/>
+        <text x="20" y="18.5" textAnchor="middle" fontFamily="Arial, sans-serif" fontWeight="800" fontSize="7" fill="#ffc629" letterSpacing="-0.5">JO</text>
       </svg>
     </div>
   );

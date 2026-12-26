@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#ffc629"/>
-  <path d="M6.5 24c5 0 5-8 9.5-8s4.5-8 9.5-8" fill="none" stroke="#0e1b2a" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="6.5" cy="24" r="2.2" fill="#0e1b2a"/>
-  <circle cx="25.5" cy="8" r="3.2" fill="#0e1b2a"/>
+  <path d="M16 2C11.03 2 7 6.03 7 11c0 6.5 9 19 9 19s9-12.5 9-19c0-4.97-4.03-9-9-9z" fill="#0b7a5c"/>
+  <circle cx="16" cy="11" r="5" fill="#0e1b2a"/>
+  <text x="16" y="14.5" text-anchor="middle" font-family="Arial, sans-serif" font-weight="800" font-size="5.5" fill="#ffc629" letter-spacing="-0.3">JO</text>
 </svg>
